@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Normalisation factors of the b-tag shape SF with a dynamic top bin (Analysis/BtagShapeNorm.py).
+
+The summed caches are built here from explicit event weights, so the sums of squares are exact
+and every expected factor can be written down by hand.
+"""
+
+import os
+import sys
+import unittest
+
+flaf_repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+flaf_parent = os.path.dirname(flaf_repo)
+if flaf_parent not in sys.path:
+    sys.path.insert(0, flaf_parent)
+
+from FLAF.Analysis import BtagShapeNorm as bsn  # noqa: E402
+
+GROUPS = ["eMu", "muMu"]
+NJ = range(2, 9)
+BINS = [f"{g}_{n}" for g in GROUPS for n in NJ]
+CFG = {"guard": [1.0 / 3.0, 3.0], "min_neff_ratio": 0.25, "min_cap": 3}
+
+
+def dense(n_events=400, sf=1.1, sf_spread=0.05):
+    """(w0, SF) pairs of a well populated cell: positive weights, SF close to `sf`."""
+    return [(1.0, sf + sf_spread * ((i % 7) - 3) / 3.0) for i in range(n_events)]
+
+
+def tree_sums(cells, systs=("Central", "hfUp")):
+    """Summed cache of one tree. cells: {bin: [(w0, SF), ...]}; SF_syst = SF * (1 + 0.02 k)."""
+    out = {}
+    for b in BINS:
+        events = cells.get(b, [])
+        out[f"weight_total_{b}"] = sum(w * sf for w, sf in events)
+        out[f"weight_noSF_{b}"] = sum(w for w, _ in events)
+        out[f"weight_noSF2_{b}"] = sum(w * w for w, _ in events)
+        for k, syst in enumerate(systs):
+            w1 = [w * sf * (1 + 0.02 * k) for w, sf in events]
+            out[f"weight_withSF_{syst}_{b}"] = sum(w1)
+            out[f"weight_noSF_withSF_{syst}_{b}"] = sum(
+                w * x for (w, _), x in zip(events, w1)
+            )
+            out[f"weight_withSF2_{syst}_{b}"] = sum(x * x for x in w1)
+    return out
+
+
+def all_dense():
+    return {b: dense() for b in BINS}
+
+
+class TestNoConfig(unittest.TestCase):
+    def test_plain_per_cell_factors(self):
+        cells = all_dense()
+        cells["eMu_8"] = [
+            (1.0, 1.0),
+            (-1.0, 1.5),
+        ]  # S1 = -0.5, S0 = 0 -> f = 0 (kept as is)
+        agg = {"Central": tree_sums(cells)}
+        res = bsn.compute_norm_factors(agg, BINS)
+        self.assertNotIn(bsn.DYNAMIC_CAP_KEY, res)
+        for b in BINS:
+            for syst in ("Central", "hfUp"):
+                s0 = agg["Central"][f"weight_noSF_{b}"]
+                s1 = agg["Central"][f"weight_withSF_{syst}_{b}"]
+                self.assertEqual(res["Central"][f"norm_{syst}_{b}"], s0 / s1)
+
+    def test_zero_denominator_gives_one(self):
+        agg = {"Central": tree_sums({})}
+        res = bsn.compute_norm_factors(agg, BINS)
+        self.assertEqual(res["Central"]["norm_Central_eMu_8"], 1)
+
+
+class TestDynamicCap(unittest.TestCase):
+    def test_dense_sample_is_bit_identical_to_plain(self):
+        agg = {
+            "Central": tree_sums(all_dense()),
+            "JES_Total_Up": tree_sums(all_dense(), ("Central",)),
+        }
+        plain = bsn.compute_norm_factors(agg, BINS)
+        dyn = bsn.compute_norm_factors(agg, BINS, CFG)
+        for g in GROUPS:
+            rec = dyn[bsn.DYNAMIC_CAP_KEY]["groups"][g]
+            self.assertEqual((rec["cap"], rec["fallback"]), (8, False))
+        for t in plain:
+            self.assertEqual(plain[t], dyn[t])
+
+    def test_cancelling_top_cell_is_merged(self):
+        cells = all_dense()
+        # nearly cancelling NLO weights in >= 8 jets: S0 = 1, S1 = 0.002 -> f = 500
+        cells["muMu_8"] = [(1.0, 1.0), (1.0, 1.0), (-1.0, 1.998)]
+        agg = {"Central": tree_sums(cells)}
+        res = bsn.compute_norm_factors(agg, BINS, CFG)
+        rec = res[bsn.DYNAMIC_CAP_KEY]["groups"]["muMu"]
+        self.assertEqual(rec["cap"], 7)
+        self.assertIn("muMu_8", " ".join(rec["reason"]))
+        c = agg["Central"]
+        s0 = c["weight_noSF_muMu_7"] + c["weight_noSF_muMu_8"]
+        s1 = c["weight_withSF_Central_muMu_7"] + c["weight_withSF_Central_muMu_8"]
+        self.assertEqual(res["Central"]["norm_Central_muMu_7"], s0 / s1)
+        self.assertEqual(res["Central"]["norm_Central_muMu_8"], s0 / s1)
+        # the other group and the cells below the cap are untouched
+        plain = bsn.compute_norm_factors(agg, BINS)
+        self.assertEqual(res[bsn.DYNAMIC_CAP_KEY]["groups"]["eMu"]["cap"], 8)
+        for n in range(2, 7):
+            self.assertEqual(
+                res["Central"][f"norm_hfUp_muMu_{n}"],
+                plain["Central"][f"norm_hfUp_muMu_{n}"],
+            )
+
+    def test_one_cap_for_all_trees(self):
+        good = all_dense()
+        bad = all_dense()
+        # only the shifted tree is bad: a cancelling 7-jet cell and an empty >= 8 cell, so
+        # merging 7..8 does not help there and the cap goes to 6
+        bad["eMu_7"] = [(1.0, 1.0), (-1.0, 1.9)]
+        bad["eMu_8"] = []
+        agg = {"Central": tree_sums(good), "JES_Total_Up": tree_sums(bad, ("Central",))}
+        res = bsn.compute_norm_factors(agg, BINS, CFG)
+        self.assertEqual(res[bsn.DYNAMIC_CAP_KEY]["groups"]["eMu"]["cap"], 6)
+        # the nominal tree uses the same merged cell 6..8 although its own cells were fine
+        c = agg["Central"]
+        s0 = sum(c[f"weight_noSF_eMu_{n}"] for n in (6, 7, 8))
+        s1 = sum(c[f"weight_withSF_hfUp_eMu_{n}"] for n in (6, 7, 8))
+        self.assertAlmostEqual(res["Central"]["norm_hfUp_eMu_8"], s0 / s1, places=12)
+
+    def test_precision_loss_without_range_failure(self):
+        cells = all_dense()
+        # f = 1 exactly, but S1 is carried by one event: N_eff(S1)/N_eff(S0) = 0.1 << 0.25
+        cells["eMu_8"] = [(1.0, 0.0)] * 9 + [(1.0, 10.0)]
+        agg = {"Central": tree_sums(cells, ("Central",))}
+        self.assertEqual(
+            bsn.compute_norm_factors(agg, BINS)["Central"]["norm_Central_eMu_8"], 1.0
+        )
+        res = bsn.compute_norm_factors(agg, BINS, CFG)
+        rec = res[bsn.DYNAMIC_CAP_KEY]["groups"]["eMu"]
+        self.assertEqual(rec["cap"], 7)
+        self.assertIn("N_eff", " ".join(rec["reason"]))
+        # without the precision criterion the cell is kept
+        res_guard = bsn.compute_norm_factors(
+            agg, BINS, {"guard": [1.0 / 3.0, 3.0], "min_cap": 3}
+        )
+        self.assertEqual(res_guard[bsn.DYNAMIC_CAP_KEY]["groups"]["eMu"]["cap"], 8)
+
+    def test_empty_cells_pass(self):
+        cells = all_dense()
+        del cells["eMu_7"], cells["eMu_8"]
+        res = bsn.compute_norm_factors({"Central": tree_sums(cells)}, BINS, CFG)
+        self.assertEqual(res[bsn.DYNAMIC_CAP_KEY]["groups"]["eMu"]["cap"], 8)
+        self.assertEqual(res["Central"]["norm_Central_eMu_8"], 1)
+
+    def test_fallback_merges_the_whole_group(self):
+        cells = all_dense()
+        cells["muMu_3"] = [
+            (1.0, 1.0),
+            (-1.0, 1.99),
+        ]  # at the floor, and its merge stays bad
+        cells["muMu_4"] = []
+        cells["muMu_5"] = []
+        cells["muMu_6"] = []
+        cells["muMu_7"] = []
+        cells["muMu_8"] = []
+        cells["muMu_2"] = dense(4000)
+        agg = {"Central": tree_sums(cells)}
+        res = bsn.compute_norm_factors(agg, BINS, CFG)
+        rec = res[bsn.DYNAMIC_CAP_KEY]["groups"]["muMu"]
+        self.assertEqual((rec["cap"], rec["fallback"]), (2, True))
+        c = agg["Central"]
+        s0 = sum(c[f"weight_noSF_muMu_{n}"] for n in NJ)
+        s1 = sum(c[f"weight_withSF_Central_muMu_{n}"] for n in NJ)
+        for n in NJ:
+            self.assertAlmostEqual(
+                res["Central"][f"norm_Central_muMu_{n}"], s0 / s1, places=12
+            )
+
+    def test_cell_below_floor_does_not_drag_the_cap(self):
+        cells = all_dense()
+        cells["eMu_2"] = [
+            (1.0, 1.0),
+            (-1.0, 1.99),
+        ]  # below min_cap = 3: cannot be fixed
+        res = bsn.compute_norm_factors({"Central": tree_sums(cells)}, BINS, CFG)
+        rec = res[bsn.DYNAMIC_CAP_KEY]["groups"]["eMu"]
+        self.assertEqual((rec["cap"], rec["fallback"]), (8, False))
+        self.assertTrue(any("eMu_2" in u for u in rec["unfixable"]))
+
+    def test_missing_squares_is_an_error(self):
+        agg = {"Central": tree_sums(all_dense())}
+        old_style = {k: v for k, v in agg["Central"].items() if "SF2_" not in k}
+        with self.assertRaises(KeyError) as ctx:
+            bsn.compute_norm_factors({"Central": old_style}, BINS, CFG)
+        self.assertIn("produced again", str(ctx.exception))
+        # the range guard alone works on the old caches
+        res = bsn.compute_norm_factors(
+            {"Central": old_style}, BINS, {"guard": [0.5, 2.0]}
+        )
+        self.assertIn(bsn.DYNAMIC_CAP_KEY, res)
+
+    def test_bin_names_are_checked(self):
+        with self.assertRaises(ValueError):
+            bsn.parse_bins(["eMu_2", "eMu_4"])
+        with self.assertRaises(ValueError):
+            bsn.parse_bins(["eMu_two"])
+        with self.assertRaises(ValueError):
+            bsn.DynamicCapConfig({"guard": [2.0, 3.0]})
+        with self.assertRaises(ValueError):
+            bsn.DynamicCapConfig({"min_neff": 0.25})
+
+
+if __name__ == "__main__":
+    unittest.main()

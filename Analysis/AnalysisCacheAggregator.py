@@ -6,6 +6,7 @@ import numpy as np
 
 from FLAF.Common.Utilities import DeclareHeader
 from FLAF.Common.Setup import Setup
+from FLAF.Analysis.BtagShapeNorm import DYNAMIC_CAP_KEY, compute_norm_factors
 
 
 def aggregate_caches(
@@ -33,33 +34,26 @@ def aggregate_caches(
                     for inner_key, inner_value in inner_dict.items():
                         aggregated_dict[outer_key][inner_key] += inner_value
 
-        result_dict = {}
+        # The factor restores the yield the sample had before any b-tag shape SF was
+        # applied, so it is sum(w0) / sum(w0 * SF_syst): the reciprocal of the mean SF.
+        # Taking the mean of the reciprocal instead -- dividing sum(w0 * SF_central /
+        # SF_syst) by sum(w0 * SF_central) -- is larger by Jensen's inequality, by the same
+        # amount for the up and the down variation, which shows up downstream as a fake
+        # quadratic shape term.
+        #
+        # Central needs no special case: its SF_syst is the applied SF, so the expression
+        # collapses to sum(w0) / sum(final_weight).
+        #
+        # With `dynamic_cap` in the producer config, the top bin of every group (channel) is
+        # lowered where the per-cell factor is unreliable; see Analysis/BtagShapeNorm.py.
         bins = list(producer_cfg["bins"].keys())
-        prefix = "weight_withSF_"
-        for outer_key, inner_dict in aggregated_dict.items():
-            print(f"Computing btag shape norm correction for {outer_key}")
-            systs = {
-                k[len(prefix) :].split("_")[0]
-                for k in inner_dict.keys()
-                if k.startswith(prefix)
-            }
-            result_dict[outer_key] = {}
-            for bin_name in bins:
-                # The factor restores the yield the sample had before any b-tag shape SF
-                # was applied, so it is sum(w0) / sum(w0 * SF_syst): the reciprocal of the
-                # mean SF. Taking the mean of the reciprocal instead -- dividing
-                # sum(w0 * SF_central / SF_syst) by sum(w0 * SF_central) -- is larger by
-                # Jensen's inequality, by the same amount for the up and the down
-                # variation, which shows up downstream as a fake quadratic shape term.
-                #
-                # Central needs no special case: its SF_syst is the applied SF, so the
-                # expression collapses to sum(w0) / sum(final_weight).
-                weight_before = inner_dict[f"weight_noSF_{bin_name}"]
-                for syst in systs:
-                    weight_after = inner_dict[f"{prefix}{syst}_{bin_name}"]
-                    result_dict[outer_key][f"norm_{syst}_{bin_name}"] = (
-                        weight_before / weight_after if weight_after != 0 else 1
-                    )
+        result_dict = compute_norm_factors(
+            aggregated_dict, bins, producer_cfg.get("dynamic_cap")
+        )
+        if DYNAMIC_CAP_KEY in result_dict:
+            for group, rec in result_dict[DYNAMIC_CAP_KEY]["groups"].items():
+                if rec["fallback"] or rec["cap"] < rec["n_max"]:
+                    print(f"BtagShape norm: {group} top bin >= {rec['cap']}: {rec}")
 
         with open(outFile, "w") as fp:
             json.dump(result_dict, fp, indent=4)

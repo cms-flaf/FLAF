@@ -75,16 +75,30 @@ class BtagShapeProducer:
         return dfw
 
     def run(self, array, keep_all_columns=False):
+        # Besides the sums S0 = sum(w0) and S1 = sum(w0 * SF_syst) that define the factor
+        # f = S0 / S1, store the second moments sum(w0^2), sum(w0 * w0*SF_syst) and
+        # sum((w0*SF_syst)^2). With them the aggregator can compute the statistical
+        # precision of f in every cell (S0 and S1 share the same events, so their
+        # correlation must be kept):
+        #   (sigma_f / f)^2 = sum(w0^2)/S0^2 - 2 sum(w0^2 SF)/(S0 S1) + sum(w0^2 SF^2)/S1^2
+        # All entries are sums, so combine() stays additive.
+        # The names do not start with "weight_withSF_", so the variation list the
+        # aggregator derives from that prefix is unchanged.
         res = {}
         weights_total = array["weight_total"]
         weights_noSF = array["weight_noSF"]
         for bin_name in self.cfg["bins"]:
             mask = array[bin_name]
+            w0 = weights_noSF[mask]
             res[f"weight_total_{bin_name}"] = float(np.sum(weights_total[mask]))
-            res[f"weight_noSF_{bin_name}"] = float(np.sum(weights_noSF[mask]))
+            res[f"weight_noSF_{bin_name}"] = float(np.sum(w0))
+            res[f"weight_noSF2_{bin_name}"] = float(np.sum(w0 * w0))
             for syst_withSF in self.entry_names_withSF:
-                weights_withSF = array[syst_withSF]
-                res[f"{syst_withSF}_{bin_name}"] = float(np.sum(weights_withSF[mask]))
+                w1 = array[syst_withSF][mask]
+                syst = syst_withSF[len("weight_withSF_") :]
+                res[f"{syst_withSF}_{bin_name}"] = float(np.sum(w1))
+                res[f"weight_noSF_withSF_{syst}_{bin_name}"] = float(np.sum(w0 * w1))
+                res[f"weight_withSF2_{syst}_{bin_name}"] = float(np.sum(w1 * w1))
         return res
 
     def combine(

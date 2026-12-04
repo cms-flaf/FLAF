@@ -207,5 +207,54 @@ class TestDynamicCap(unittest.TestCase):
             bsn.DynamicCapConfig({"min_neff": 0.25})
 
 
+class ExpandBins(unittest.TestCase):
+    COMPACT = {
+        "variable": "ncentralJet",
+        "range": [2, 4],
+        "groups": {"e": "channelId == 1", "mu": "channelId == 2"},
+    }
+
+    def test_compact_form(self):
+        self.assertEqual(
+            bsn.expand_bins(self.COMPACT),
+            {
+                "e_2": "channelId == 1 && ncentralJet == 2",
+                "e_3": "channelId == 1 && ncentralJet == 3",
+                "e_4": "channelId == 1 && ncentralJet >= 4",
+                "mu_2": "channelId == 2 && ncentralJet == 2",
+                "mu_3": "channelId == 2 && ncentralJet == 3",
+                "mu_4": "channelId == 2 && ncentralJet >= 4",
+            },
+        )
+        # the order is group by group, as the dynamic cap and the caches expect
+        self.assertEqual(
+            list(bsn.expand_bins(self.COMPACT)),
+            ["e_2", "e_3", "e_4", "mu_2", "mu_3", "mu_4"],
+        )
+        # and the names are what the dynamic cap needs
+        groups = bsn.parse_bins(list(bsn.expand_bins(self.COMPACT)))
+        self.assertEqual(sorted(groups), ["e", "mu"])
+
+    def test_explicit_form_is_kept(self):
+        explicit = {"a": "x == 1", "b": "x == 2"}
+        self.assertEqual(bsn.expand_bins(explicit), explicit)
+
+    def test_bad_specs(self):
+        bad = [
+            {},
+            {"a": 1},
+            dict(self.COMPACT, extra=1),
+            dict(self.COMPACT, range=[4, 2]),
+            dict(self.COMPACT, range=[2.0, 4]),
+            dict(self.COMPACT, range=[2]),
+            dict(self.COMPACT, variable=""),
+            dict(self.COMPACT, groups={}),
+            dict(self.COMPACT, groups={"e": ""}),
+        ]
+        for spec in bad:
+            with self.assertRaises(ValueError, msg=str(spec)):
+                bsn.expand_bins(spec)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3,18 +3,21 @@ import FLAF.Common.Utilities as Utilities
 import awkward as ak
 import os
 
+from FLAF.Analysis.BtagShapeNorm import expand_bins
+
 
 class BtagShapeProducer:
     def __init__(self, cfg, payload_name, *args):
         self.payload_name = payload_name
         self.cfg = cfg
+        self.bins = expand_bins(cfg["bins"])
 
     def prepare_dfw(self, dfw, dataset):
         self.vars_to_save = [
             "weight_total",
             "weight_noSF",
         ]
-        self.vars_to_save.extend(self.cfg["bins"].keys())
+        self.vars_to_save.extend(self.bins.keys())
 
         total_weight = "final_weight"
         dfw.df = dfw.df.Define("weight_total", f"return {total_weight}")
@@ -70,7 +73,7 @@ class BtagShapeProducer:
                         else f"return {total_weight}"
                     ),
                 )
-        for bin_name, bin_def in self.cfg["bins"].items():
+        for bin_name, bin_def in self.bins.items():
             dfw.df = dfw.df.Define(bin_name, f"return {bin_def}")
         return dfw
 
@@ -87,7 +90,7 @@ class BtagShapeProducer:
         res = {}
         weights_total = array["weight_total"]
         weights_noSF = array["weight_noSF"]
-        for bin_name in self.cfg["bins"]:
+        for bin_name in self.bins:
             mask = array[bin_name]
             w0 = weights_noSF[mask]
             res[f"weight_total_{bin_name}"] = float(np.sum(weights_total[mask]))

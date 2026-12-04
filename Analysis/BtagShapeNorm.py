@@ -35,6 +35,67 @@ import re
 WITH_SF_PREFIX = "weight_withSF_"
 DYNAMIC_CAP_KEY = "_dynamic_cap"
 _BIN_RE = re.compile(r"^(?P<group>.+)_(?P<n>\d+)$")
+_COMPACT_KEYS = {"variable", "range", "groups"}
+
+
+def expand_bins(spec):
+    """The cells of the normalisation, {bin_name: cut}, from the `bins` entry of the producer.
+
+    Two forms are accepted:
+
+    - explicit, {bin_name: cut}, returned as it is;
+    - compact, the cells of every group in a range of an integer variable:
+
+          bins:
+            variable: ncentralJet
+            range: [ 2, 8 ]        # the last value is inclusive upwards (>= 8)
+            groups:
+              e: "channelId == static_cast<int>(Channel::e)"
+              mu: "channelId == static_cast<int>(Channel::mu)"
+
+      which gives e_2: "<e cut> && ncentralJet == 2", ..., e_8: "<e cut> && ncentralJet >= 8",
+      then the same for mu, in the order of `groups`. These are the `<group>_<n>` names that
+      `dynamic_cap` needs.
+    """
+    if not isinstance(spec, dict) or not spec:
+        raise ValueError(f"bins must be a non-empty mapping, got {spec!r}")
+    if not isinstance(spec.get("groups"), dict):
+        bad = {k: v for k, v in spec.items() if not isinstance(v, str)}
+        if bad:
+            raise ValueError(
+                f"bins: explicit cells must map a name to a cut string, got {bad}"
+            )
+        return dict(spec)
+    if set(spec) != _COMPACT_KEYS:
+        raise ValueError(
+            f"bins: the compact form needs exactly the keys {sorted(_COMPACT_KEYS)}, "
+            f"got {sorted(spec)}"
+        )
+    var, rng, groups = spec["variable"], spec["range"], spec["groups"]
+    if not isinstance(var, str) or not var:
+        raise ValueError(f"bins: variable must be a column name, got {var!r}")
+    if (
+        not isinstance(rng, (list, tuple))
+        or len(rng) != 2
+        or not all(isinstance(x, int) and not isinstance(x, bool) for x in rng)
+        or rng[0] >= rng[1]
+    ):
+        raise ValueError(
+            f"bins: range must be [first, last] integers, first < last, got {rng!r}"
+        )
+    if not groups:
+        raise ValueError("bins: groups must not be empty")
+    first, last = rng
+    cells = {}
+    for group, cut in groups.items():
+        if not isinstance(cut, str) or not cut:
+            raise ValueError(
+                f"bins: the cut of group '{group}' must be a string, got {cut!r}"
+            )
+        for n in range(first, last + 1):
+            op = ">=" if n == last else "=="
+            cells[f"{group}_{n}"] = f"{cut} && {var} {op} {n}"
+    return cells
 
 
 class DynamicCapConfig:

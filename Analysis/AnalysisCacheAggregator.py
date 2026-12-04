@@ -6,7 +6,11 @@ import numpy as np
 
 from FLAF.Common.Utilities import DeclareHeader
 from FLAF.Common.Setup import Setup
-from FLAF.Analysis.BtagShapeNorm import DYNAMIC_CAP_KEY, compute_norm_factors
+from FLAF.Analysis.BtagShapeNorm import (
+    DYNAMIC_CAP_KEY,
+    compute_norm_factors,
+    expand_bins,
+)
 
 
 def aggregate_caches(
@@ -46,7 +50,7 @@ def aggregate_caches(
         #
         # With `dynamic_cap` in the producer config, the top bin of every group (channel) is
         # lowered where the per-cell factor is unreliable; see Analysis/BtagShapeNorm.py.
-        bins = list(producer_cfg["bins"].keys())
+        bins = list(expand_bins(producer_cfg["bins"]))
         result_dict = compute_norm_factors(
             aggregated_dict, bins, producer_cfg.get("dynamic_cap")
         )

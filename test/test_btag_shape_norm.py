@@ -38,9 +38,6 @@ def tree_sums(cells, systs=("Central", "hfUp")):
         for k, syst in enumerate(systs):
             w1 = [w * sf * (1 + 0.02 * k) for w, sf in events]
             out[f"weight_withSF_{syst}_{b}"] = sum(w1)
-            out[f"weight_noSF_withSF_{syst}_{b}"] = sum(
-                w * x for (w, _), x in zip(events, w1)
-            )
             out[f"weight_withSF2_{syst}_{b}"] = sum(x * x for x in w1)
     return out
 
@@ -64,6 +61,21 @@ class TestNoConfig(unittest.TestCase):
                 s0 = agg["Central"][f"weight_noSF_{b}"]
                 s1 = agg["Central"][f"weight_withSF_{syst}_{b}"]
                 self.assertEqual(res["Central"][f"norm_{syst}_{b}"], s0 / s1)
+
+    def test_false_disables_the_cap(self):
+        cells = all_dense()
+        cells["eMu_8"] = [(1.0, 1.0), (-1.0, 1.5)]
+        agg = {"Central": tree_sums(cells)}
+        self.assertEqual(
+            bsn.compute_norm_factors(agg, BINS, False),
+            bsn.compute_norm_factors(agg, BINS),
+        )
+
+    def test_non_mapping_config_is_an_error(self):
+        agg = {"Central": tree_sums(all_dense())}
+        for cfg in (True, "yes", 1, [0.3, 3.0]):
+            with self.assertRaisesRegex(ValueError, "dynamic_cap must be a mapping"):
+                bsn.compute_norm_factors(agg, BINS, cfg)
 
     def test_zero_denominator_gives_one(self):
         agg = {"Central": tree_sums({})}
@@ -218,12 +230,12 @@ class ExpandBins(unittest.TestCase):
         self.assertEqual(
             bsn.expand_bins(self.COMPACT),
             {
-                "e_2": "channelId == 1 && ncentralJet == 2",
-                "e_3": "channelId == 1 && ncentralJet == 3",
-                "e_4": "channelId == 1 && ncentralJet >= 4",
-                "mu_2": "channelId == 2 && ncentralJet == 2",
-                "mu_3": "channelId == 2 && ncentralJet == 3",
-                "mu_4": "channelId == 2 && ncentralJet >= 4",
+                "e_2": "(channelId == 1) && ncentralJet == 2",
+                "e_3": "(channelId == 1) && ncentralJet == 3",
+                "e_4": "(channelId == 1) && ncentralJet >= 4",
+                "mu_2": "(channelId == 2) && ncentralJet == 2",
+                "mu_3": "(channelId == 2) && ncentralJet == 3",
+                "mu_4": "(channelId == 2) && ncentralJet >= 4",
             },
         )
         # the order is group by group, as the dynamic cap and the caches expect
@@ -234,6 +246,20 @@ class ExpandBins(unittest.TestCase):
         # and the names are what the dynamic cap needs
         groups = bsn.parse_bins(list(bsn.expand_bins(self.COMPACT)))
         self.assertEqual(sorted(groups), ["e", "mu"])
+
+    def test_cut_with_or_keeps_to_its_group(self):
+        spec = {
+            "variable": "ncentralJet",
+            "range": [2, 3],
+            "groups": {"l": "channelId == 1 || channelId == 2"},
+        }
+        self.assertEqual(
+            bsn.expand_bins(spec),
+            {
+                "l_2": "(channelId == 1 || channelId == 2) && ncentralJet == 2",
+                "l_3": "(channelId == 1 || channelId == 2) && ncentralJet >= 3",
+            },
+        )
 
     def test_explicit_form_is_kept(self):
         explicit = {"a": "x == 1", "b": "x == 2"}

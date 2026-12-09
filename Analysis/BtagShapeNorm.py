@@ -53,7 +53,7 @@ def expand_bins(spec):
               e: "channelId == static_cast<int>(Channel::e)"
               mu: "channelId == static_cast<int>(Channel::mu)"
 
-      which gives e_2: "<e cut> && ncentralJet == 2", ..., e_8: "<e cut> && ncentralJet >= 8",
+      which gives e_2: "(<e cut>) && ncentralJet == 2", ..., e_8: "(<e cut>) && ncentralJet >= 8",
       then the same for mu, in the order of `groups`. These are the `<group>_<n>` names that
       `dynamic_cap` needs.
     """
@@ -94,7 +94,8 @@ def expand_bins(spec):
             )
         for n in range(first, last + 1):
             op = ">=" if n == last else "=="
-            cells[f"{group}_{n}"] = f"{cut} && {var} {op} {n}"
+            # the cut is parenthesised, so that a cut with || keeps to its group
+            cells[f"{group}_{n}"] = f"({cut}) && {var} {op} {n}"
     return cells
 
 
@@ -257,13 +258,18 @@ def choose_cap(agg, entries, cfg):
 def compute_norm_factors(agg, bin_names, dynamic_cap_cfg=None):
     """Factors {tree: {norm_<syst>_<bin>: f}} from the summed caches `agg` {tree: {key: sum}}.
 
-    Without `dynamic_cap_cfg`, every bin gets its own factor. With it, the top bin of every group
+    Without `dynamic_cap_cfg` (None or False), every bin gets its own factor. With it, the top bin of every group
     is chosen as described in the module docstring, and the chosen caps are recorded under the
     top-level key `_dynamic_cap` (which is not a tree, so the consumers never look it up).
     """
-    if dynamic_cap_cfg is None:
+    if dynamic_cap_cfg is None or dynamic_cap_cfg is False:
         caps, groups, records = None, None, None
     else:
+        if not isinstance(dynamic_cap_cfg, dict):
+            raise ValueError(
+                "dynamic_cap must be a mapping (guard, min_neff_ratio, min_cap), or absent or "
+                f"false to disable it, got {dynamic_cap_cfg!r}"
+            )
         cfg = DynamicCapConfig(dynamic_cap_cfg)
         groups = parse_bins(bin_names)
         caps, records = {}, {}

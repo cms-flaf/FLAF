@@ -3,18 +3,21 @@ import FLAF.Common.Utilities as Utilities
 import awkward as ak
 import os
 
+from FLAF.Analysis.BtagShapeNorm import expand_bins
+
 
 class BtagShapeProducer:
     def __init__(self, cfg, payload_name, *args):
         self.payload_name = payload_name
         self.cfg = cfg
+        self.bins = expand_bins(cfg["bins"])
 
     def prepare_dfw(self, dfw, dataset):
         self.vars_to_save = [
             "weight_total",
             "weight_noSF",
         ]
-        self.vars_to_save.extend(self.cfg["bins"].keys())
+        self.vars_to_save.extend(self.bins.keys())
 
         total_weight = "final_weight"
         dfw.df = dfw.df.Define("weight_total", f"return {total_weight}")
@@ -70,21 +73,32 @@ class BtagShapeProducer:
                         else f"return {total_weight}"
                     ),
                 )
-        for bin_name, bin_def in self.cfg["bins"].items():
+        for bin_name, bin_def in self.bins.items():
             dfw.df = dfw.df.Define(bin_name, f"return {bin_def}")
         return dfw
 
     def run(self, array, keep_all_columns=False):
+        # Besides the sums S0 = sum(w0) and S1 = sum(w0 * SF_syst) that define the factor
+        # f = S0 / S1, store the sums of squares sum(w0^2) and sum((w0*SF_syst)^2). The
+        # aggregator uses them for the precision check of the dynamic cap,
+        # N_eff(S1) / N_eff(S0) with N_eff = (sum w)^2 / sum(w^2) (BtagShapeNorm.py).
+        # All entries are sums, so combine() stays additive.
+        # The names do not start with "weight_withSF_", so the variation list the
+        # aggregator derives from that prefix is unchanged.
         res = {}
         weights_total = array["weight_total"]
         weights_noSF = array["weight_noSF"]
-        for bin_name in self.cfg["bins"]:
+        for bin_name in self.bins:
             mask = array[bin_name]
+            w0 = weights_noSF[mask]
             res[f"weight_total_{bin_name}"] = float(np.sum(weights_total[mask]))
-            res[f"weight_noSF_{bin_name}"] = float(np.sum(weights_noSF[mask]))
+            res[f"weight_noSF_{bin_name}"] = float(np.sum(w0))
+            res[f"weight_noSF2_{bin_name}"] = float(np.sum(w0 * w0))
             for syst_withSF in self.entry_names_withSF:
-                weights_withSF = array[syst_withSF]
-                res[f"{syst_withSF}_{bin_name}"] = float(np.sum(weights_withSF[mask]))
+                w1 = array[syst_withSF][mask]
+                syst = syst_withSF[len("weight_withSF_") :]
+                res[f"{syst_withSF}_{bin_name}"] = float(np.sum(w1))
+                res[f"weight_withSF2_{syst}_{bin_name}"] = float(np.sum(w1 * w1))
         return res
 
     def combine(

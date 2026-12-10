@@ -169,12 +169,16 @@ def DefineGenObjects(
 
 
 def SelectRecoP4(df, syst_name="nano", nano_version="v12", met_type="PuppiMET"):
+    cols = set(df.GetColumnNames())
     for obj in ana_reco_object_collections[nano_version]:
         if "MET" in obj and obj != met_type:
             continue
-        if f"{obj}_pt" not in df.GetColumnNames():
+        if f"{obj}_pt" not in cols:
             raise RuntimeError(f"{obj}_pt not in col names")
         df = df.Define(f"{obj}_p4", f"{obj}_p4_{syst_name}")
+    for aux in ("Muon_p4_preFSR", "Muon_pfRelIso04_all_fsrCorr"):
+        if f"{aux}_{syst_name}" in cols and aux not in cols:
+            df = df.Define(aux, f"{aux}_{syst_name}")
     return df
 
 
@@ -238,7 +242,7 @@ def ApplyJetVetoMap(df, apply_filter=True, defineElectronCleaning=False, isV12=F
     )
     df = df.Define(
         f"Jet_vetoMapLooseRegion_presel",
-        "Jet_pt > 15 && ( Jet_passJetIdTightLepVeto ) && (Jet_chEmEF + Jet_neEmEF < 0.9) && Jet_isInsideVetoRegion",  # here goes the new Jet ID
+        "v_ops::pt(Jet_p4) > 15 && ( Jet_passJetIdTightLepVeto ) && (Jet_chEmEF + Jet_neEmEF < 0.9) && Jet_isInsideVetoRegion",  # here goes the new Jet ID
     )  #  (Jet_puId > 0 || Jet_pt >50) &&  for CHS jets
 
     # df = df.Define(f"Muon_p4_pfCand", "Muon_p4[Muon_isPFcand]")

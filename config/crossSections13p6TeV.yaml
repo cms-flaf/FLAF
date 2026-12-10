@@ -9,33 +9,55 @@ one_pb:
   reference:
   unc:
 
-# Higgs branching fractions: the LHC Higgs WG values at mH = 125.40 GeV
-# (https://twiki.cern.ch/twiki/bin/view/LHCPhysics/CERNYellowReportPageBR), as in the HH
-# recommendations. The single-Higgs production cross sections below (GluGlutoH, VBFH, WplusH,
-# WminusH, ZH, QQtoZH, GluGlutoZH, TTH) are at the nearest tabulated mass, 125.38 GeV, so every
-# Higgs number in this file refers to the same mass.
-BR_H_bb:
+# Higgs branching fractions with explicit MH suffixes so each analysis selects its target mH.
+# _MH125p40: LHC Higgs WG values at mH = 125.40 GeV (HH recommendations).
+# _MH125: LHC Higgs WG values at mH = 125.00 GeV (YR5 Nov 2026 update for H -> mumu).
+# Unsuffixed aliases preserve the existing HH convention (125.40 / 125.38 GeV).
+BR_H_bb_MH125p40:
   BR: 5.760E-01
   reference: https://gitlab.cern.ch/hh/recommendations/-/blob/d7ad328c2ca55c75466b0a480af19823b7fa305b/CrossSections.md
   unc:
+BR_H_bb:
+  BR: BR_H_bb_MH125p40
+  reference: alias for BR_H_bb_MH125p40 (HH convention, mH = 125.40 GeV)
+  unc:
 
-BR_H_WW:
+BR_H_WW_MH125p40:
   BR: 2.203E-01
   reference: https://gitlab.cern.ch/hh/recommendations/-/blob/d7ad328c2ca55c75466b0a480af19823b7fa305b/CrossSections.md
   unc:
+BR_H_WW:
+  BR: BR_H_WW_MH125p40
+  reference: alias for BR_H_WW_MH125p40 (HH convention, mH = 125.40 GeV)
+  unc:
 
-BR_H_ZZ:
+BR_H_ZZ_MH125p40:
   BR: 2.716E-02
   reference: https://gitlab.cern.ch/hh/recommendations/-/blob/d7ad328c2ca55c75466b0a480af19823b7fa305b/CrossSections.md
   unc:
+BR_H_ZZ:
+  BR: BR_H_ZZ_MH125p40
+  reference: alias for BR_H_ZZ_MH125p40 (HH convention, mH = 125.40 GeV)
+  unc:
 
-BR_H_tautau:
+BR_H_tautau_MH125p40:
   BR: 6.208E-02
   reference: https://gitlab.cern.ch/hh/recommendations/-/blob/d7ad328c2ca55c75466b0a480af19823b7fa305b/CrossSections.md
+BR_H_tautau:
+  BR: BR_H_tautau_MH125p40
+  reference: alias for BR_H_tautau_MH125p40 (HH convention, mH = 125.40 GeV)
 
-BR_H_mumu:
+BR_H_mumu_MH125p40:
   BR: 2.153E-04
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/CERNYellowReportPageBR (mH = 125.40 GeV)
+  unc: +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
+BR_H_mumu_MH125:
+  BR: 2.16E-04
+  reference: LHCHWG YR5 (Nov 2026 update), mH = 125.00 GeV
+  unc: +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
+BR_H_mumu:
+  BR: BR_H_mumu_MH125p40
+  reference: alias for BR_H_mumu_MH125p40 (HH convention, mH = 125.40 GeV)
   unc: +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
 
 BR_W_lnu:
@@ -63,43 +85,99 @@ BR_Z_qq:
   reference: derived as 1 - (sum of leptonic BRs), https://pdg.lbl.gov/2018/listings/rpp2018-list-z-boson.pdf
   unc:
 
-# Single-Higgs production cross sections at 13.6 TeV, mH = 125.38 GeV
-GluGlutoH:
+# Single-Higgs production cross sections at 13.6 TeV with explicit MH suffixes.
+# _MH125p38: LHCHWG extrapolation at mH = 125.38 GeV (HH convention).
+# _MH125: LHCHWG YR5 (Nov 2026 update for ggF/VBF) and LHCHWG 13.6 TeV at mH = 125.00 GeV.
+GluGlutoH_MH125p38:
   crossSec: 5.196E+01
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap (ggF, mH = 125.38 GeV)
   unc: +4.6% -6.7% (theory) +-3.9 (TH Gaussian) +-3.2 (PDF+alpha s) +-1.9 (PDF) +-2.6 (alpha s)
+GluGlutoH_MH125:
+  crossSec: 5.172E+01
+  reference: LHCHWG YR5 (Nov 2026 update), ggF at 13.6 TeV, mH = 125.00 GeV
+  unc: +4.6% -6.7% (theory) +-3.9 (TH Gaussian) +-3.2 (PDF+alpha s) +-1.9 (PDF) +-2.6 (alpha s)
+GluGlutoH:
+  crossSec: GluGlutoH_MH125p38
+  reference: alias for GluGlutoH_MH125p38 (HH convention, mH = 125.38 GeV)
+  unc: +4.6% -6.7% (theory) +-3.9 (TH Gaussian) +-3.2 (PDF+alpha s) +-1.9 (PDF) +-2.6 (alpha s)
 
-VBFH:
+VBFH_MH125p38:
   crossSec: 4.067
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap (VBF, mH = 125.38 GeV)
   unc: +0.5% -0.3% (QCD Scale) +-2.1% (PDF alpha s) +-2.1% (PDF) +-0.5 (alpha s)
+VBFH_MH125:
+  crossSec: 4.112
+  reference: LHCHWG YR5 (Nov 2026 update), VBF at 13.6 TeV, mH = 125.00 GeV
+  unc: +0.5% -0.3% (QCD Scale) +-2.1% (PDF alpha s) +-2.1% (PDF) +-0.5 (alpha s)
+VBFH:
+  crossSec: VBFH_MH125p38
+  reference: alias for VBFH_MH125p38 (HH convention, mH = 125.38 GeV)
+  unc: +0.5% -0.3% (QCD Scale) +-2.1% (PDF alpha s) +-2.1% (PDF) +-0.5 (alpha s)
 
-WplusH:
+WplusH_MH125p38:
   crossSec: 0.880114
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap (W+H, mH = 125.38 GeV)
   unc: +0.4% -0.7% (QCD scale) ±1.8% (PDF+alphas) ±1.6 (PDF) ±0.9 (alpha s)
+WplusH_MH125:
+  crossSec: 0.8889
+  reference: https://indico.cern.ch/event/1119741/contributions/4715908/attachments/2383849/4073592/YR4_13p6_VH_update.pdf (W+H, mH = 125.00 GeV)
+  unc: +0.4% -0.7% (QCD scale) ±1.8% (PDF+alphas) ±1.6 (PDF) ±0.9 (alpha s)
+WplusH:
+  crossSec: WplusH_MH125p38
+  reference: alias for WplusH_MH125p38 (HH convention, mH = 125.38 GeV)
+  unc: +0.4% -0.7% (QCD scale) ±1.8% (PDF+alphas) ±1.6 (PDF) ±0.9 (alpha s)
 
-WminusH:
+WminusH_MH125p38:
   crossSec: 0.562032
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap (W-H, mH = 125.38 GeV)
   unc: +0.4% -0.7% (QCD scale) ±1.8% (PDF+alphas) ±1.6 (PDF) ±0.9 (alpha s)
+WminusH_MH125:
+  crossSec: 0.5677
+  reference: https://indico.cern.ch/event/1119741/contributions/4715908/attachments/2383849/4073592/YR4_13p6_VH_update.pdf (W-H, mH = 125.00 GeV)
+  unc: +0.4% -0.7% (QCD scale) ±1.8% (PDF+alphas) ±1.6 (PDF) ±0.9 (alpha s)
+WminusH:
+  crossSec: WminusH_MH125p38
+  reference: alias for WminusH_MH125p38 (HH convention, mH = 125.38 GeV)
+  unc: +0.4% -0.7% (QCD scale) ±1.8% (PDF+alphas) ±1.6 (PDF) ±0.9 (alpha s)
 
-ZH:
+ZH_MH125p38:
   crossSec: 9.361E-01
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap (pp -> ZH including gg -> ZH, mH = 125.38 GeV)
   unc: +3.7 -3.2 (qcd scale) +-1.6 (pdf alpha) +-1.3 (pdf) +- 0.9 (alpha)
+ZH_MH125:
+  crossSec: 9.439E-01
+  reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap (pp -> ZH including gg -> ZH, mH = 125.00 GeV)
+  unc: +3.7 -3.2 (qcd scale) +-1.6 (pdf alpha) +-1.3 (pdf) +- 0.9 (alpha)
+ZH:
+  crossSec: ZH_MH125p38
+  reference: alias for ZH_MH125p38 (HH convention, mH = 125.38 GeV)
+  unc: +3.7 -3.2 (qcd scale) +-1.6 (pdf alpha) +-1.3 (pdf) +- 0.9 (alpha)
 
-GluGlutoZH:
+GluGlutoZH_MH125p38:
   crossSec: 1.347E-01
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap (gg -> ZH, NLO QCD, mH = 125.38 GeV)
+GluGlutoZH:
+  crossSec: GluGlutoZH_MH125p38
+  reference: alias for GluGlutoZH_MH125p38 (HH convention, mH = 125.38 GeV)
 
-QQtoZH:
-  crossSec: ZH - GluGlutoZH
+QQtoZH_MH125p38:
+  crossSec: ZH_MH125p38 - GluGlutoZH_MH125p38
   reference: total ZH minus gg -> ZH (the qq -> ZH and gg -> ZH samples are separate)
+QQtoZH:
+  crossSec: QQtoZH_MH125p38
+  reference: alias for QQtoZH_MH125p38 (HH convention, mH = 125.38 GeV)
 
-TTH:
+TTH_MH125p38:
   crossSec: 5.638E-01
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap (ttH, mH = 125.38 GeV)
+  unc: +6% -9.3% (QCD Scale) +-3.5% (PDF alpha s) +-3% (PDF) +-2 (alpha s)
+TTH_MH125:
+  crossSec: 5.700E-01
+  reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap (ttH, mH = 125.00 GeV)
+  unc: +6% -9.3% (QCD Scale) +-3.5% (PDF alpha s) +-3% (PDF) +-2 (alpha s)
+TTH:
+  crossSec: TTH_MH125p38
+  reference: alias for TTH_MH125p38 (HH convention, mH = 125.38 GeV)
   unc: +6% -9.3% (QCD Scale) +-3.5% (PDF alpha s) +-3% (PDF) +-2 (alpha s)
 
 XtoHHto2B2Wto2B2L2Nu:
@@ -616,9 +694,17 @@ LLJJ_SM_M-50_MJJ120_13p6TeV_herwig7:
   reference: internal from private prod
   unc:
 
-GluGluHto2Mu:
-  crossSec: GluGlutoH * BR_H_mumu
+GluGluHto2Mu_MH125:
+  crossSec: GluGlutoH_MH125 * BR_H_mumu_MH125
+  reference: LHCHWG YR5 (Nov 2026 update), mH = 125.00 GeV
+  unc: +4.6% -6.7% (theory) +-3.9 (TH Gaussian) +-3.2 (PDF+alpha s) +-1.9 (PDF) +-2.6 (alpha s) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
+GluGluHto2Mu_MH125p38:
+  crossSec: GluGlutoH_MH125p38 * BR_H_mumu_MH125p40
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap and https://twiki.cern.ch/twiki/bin/view/LHCPhysics/CERNYellowReportPageBR for BR
+  unc: +4.6% -6.7% (theory) +-3.9 (TH Gaussian) +-3.2 (PDF+alpha s) +-1.9 (PDF) +-2.6 (alpha s) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
+GluGluHto2Mu:
+  crossSec: GluGluHto2Mu_MH125p38
+  reference: alias for GluGluHto2Mu_MH125p38
   unc: +4.6% -6.7% (theory) +-3.9 (TH Gaussian) +-3.2 (PDF+alpha s) +-1.9 (PDF) +-2.6 (alpha s) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
 
 GluGluHToTauTau_M125:
@@ -1069,14 +1155,30 @@ TTHtoNon2B_M125:
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap
   unc: +6% -9.3% (QCD Scale) +-3.5% (PDF alpha s) +-3% (PDF) +-2 (alpha s)
 
-TTH_Hto2Mu:
-  crossSec: TTH * BR_H_mumu
+TTH_Hto2Mu_MH125:
+  crossSec: TTH_MH125 * BR_H_mumu_MH125
+  reference: LHCHWG 13.6 TeV ttH and YR5 BR(H->mumu) at mH = 125.00 GeV
+  unc: +6% -9.3% (QCD Scale) +-3.5% (PDF alpha s) +-3% (PDF) +-2 (alpha s) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
+TTH_Hto2Mu_MH125p38:
+  crossSec: TTH_MH125p38 * BR_H_mumu_MH125p40
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap
   unc: +6% -9.3% (QCD Scale) +-3.5% (PDF alpha s) +-3% (PDF) +-2 (alpha s) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
+TTH_Hto2Mu:
+  crossSec: TTH_Hto2Mu_MH125p38
+  reference: alias for TTH_Hto2Mu_MH125p38
+  unc: +6% -9.3% (QCD Scale) +-3.5% (PDF alpha s) +-3% (PDF) +-2 (alpha s) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
 
-VBFHto2Mu:
-  crossSec: VBFH * BR_H_mumu
+VBFHto2Mu_MH125:
+  crossSec: VBFH_MH125 * BR_H_mumu_MH125
+  reference: LHCHWG YR5 (Nov 2026 update), mH = 125.00 GeV
+  unc: +0.5% -0.3% (QCD Scale) +-2.1% (PDF alpha s) +-2.1% (PDF) +-0.5 (alpha s) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
+VBFHto2Mu_MH125p38:
+  crossSec: VBFH_MH125p38 * BR_H_mumu_MH125p40
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap and https://twiki.cern.ch/twiki/bin/view/LHCPhysics/CERNYellowReportPageBR for BR
+  unc: +0.5% -0.3% (QCD Scale) +-2.1% (PDF alpha s) +-2.1% (PDF) +-0.5 (alpha s) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
+VBFHto2Mu:
+  crossSec: VBFHto2Mu_MH125p38
+  reference: alias for VBFHto2Mu_MH125p38
   unc: +0.5% -0.3% (QCD Scale) +-2.1% (PDF alpha s) +-2.1% (PDF) +-0.5 (alpha s) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
 
 VBFHToTauTau_M125:
@@ -1088,14 +1190,30 @@ VBFHToWWTo2L2Nu_M125:
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap
   unc: +0.5% -0.3% (QCD Scale) +-2.1% (PDF alpha s) +-2.1% (PDF) +-0.5 (alpha s)
 
-WminusH_Hto2Mu_WtoAll:
-  crossSec: WminusH * BR_H_mumu
+WminusH_Hto2Mu_WtoAll_MH125:
+  crossSec: WminusH_MH125 * BR_H_mumu_MH125
+  reference: LHCHWG 13.6 TeV W-H and YR5 BR(H->mumu) at mH = 125.00 GeV
+  unc: +0.4% -0.7% (QCD scale) ±1.8% (PDF+alphas) ±1.6 (PDF) ±0.9 (alpha s) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
+WminusH_Hto2Mu_WtoAll_MH125p38:
+  crossSec: WminusH_MH125p38 * BR_H_mumu_MH125p40
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap and https://twiki.cern.ch/twiki/bin/view/LHCPhysics/CERNYellowReportPageBR for BR
   unc: +0.4% -0.7% (QCD scale) ±1.8% (PDF+alphas) ±1.6 (PDF) ±0.9 (alpha s) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
+WminusH_Hto2Mu_WtoAll:
+  crossSec: WminusH_Hto2Mu_WtoAll_MH125p38
+  reference: alias for WminusH_Hto2Mu_WtoAll_MH125p38
+  unc: +0.4% -0.7% (QCD scale) ±1.8% (PDF+alphas) ±1.6 (PDF) ±0.9 (alpha s) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
 
-WplusH_Hto2Mu_WtoAll:
-  crossSec: WplusH * BR_H_mumu
+WplusH_Hto2Mu_WtoAll_MH125:
+  crossSec: WplusH_MH125 * BR_H_mumu_MH125
+  reference: LHCHWG 13.6 TeV W+H and YR5 BR(H->mumu) at mH = 125.00 GeV
+  unc: +0.4% -0.7% (QCD scale) ±1.8% (PDF+alphas) ±1.6 (PDF) ±0.9 (alpha s) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
+WplusH_Hto2Mu_WtoAll_MH125p38:
+  crossSec: WplusH_MH125p38 * BR_H_mumu_MH125p40
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap and https://twiki.cern.ch/twiki/bin/view/LHCPhysics/CERNYellowReportPageBR for BR
+  unc: +0.4% -0.7% (QCD scale) ±1.8% (PDF+alphas) ±1.6 (PDF) ±0.9 (alpha s) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
+WplusH_Hto2Mu_WtoAll:
+  crossSec: WplusH_Hto2Mu_WtoAll_MH125p38
+  reference: alias for WplusH_Hto2Mu_WtoAll_MH125p38
   unc: +0.4% -0.7% (QCD scale) ±1.8% (PDF+alphas) ±1.6 (PDF) ±0.9 (alpha s) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
 
 WtoLNu_0J_amcatnloFXFX:
@@ -1288,9 +1406,17 @@ GluGlutoZH_Hbb_Zqq:
   crossSec: GluGlutoZH * BR_H_bb * BR_Z_qq
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap (gg -> ZH, NLO QCD)
 
-ZH_Hto2Mu_ZtoAll:
-  crossSec: ZH * BR_H_mumu
+ZH_Hto2Mu_ZtoAll_MH125:
+  crossSec: ZH_MH125 * BR_H_mumu_MH125
+  reference: LHCHWG 13.6 TeV ZH and YR5 BR(H->mumu) at mH = 125.00 GeV
+  unc: +3.7 -3.2 (qcd scale) +-1.6 (pdf alpha) +-1.3 (pdf) +- 0.9 (alpha) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
+ZH_Hto2Mu_ZtoAll_MH125p38:
+  crossSec: ZH_MH125p38 * BR_H_mumu_MH125p40
   reference: https://twiki.cern.ch/twiki/bin/view/LHCPhysics/LHCHWG136TeVxsec_extrap
+  unc: +3.7 -3.2 (qcd scale) +-1.6 (pdf alpha) +-1.3 (pdf) +- 0.9 (alpha) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
+ZH_Hto2Mu_ZtoAll:
+  crossSec: ZH_Hto2Mu_ZtoAll_MH125p38
+  reference: alias for ZH_Hto2Mu_ZtoAll_MH125p38
   unc: +3.7 -3.2 (qcd scale) +-1.6 (pdf alpha) +-1.3 (pdf) +- 0.9 (alpha) ; +1.23% -1.2% (theory) +0.97% -0.99% (mq) +0.59% -0.64% (alphas)
 
 # The ZH -> tautau samples (unfiltered and filtered) are POWHEG HZJ (MiNLO), i.e. qq -> ZH only:

@@ -127,7 +127,10 @@ def createAnatuple(
     trigger_class = None
     if triggerFile is not None:
         triggerFile = os.path.join(os.environ["ANALYSIS_PATH"], triggerFile)
-        trigger_class = Triggers.Triggers(triggerFile)
+        trigger_class = Triggers.Triggers(
+            triggerFile,
+            deltaR_matching=setup.global_params.get("trigger_deltaR_matching", 0.4),
+        )
     process_name = dataset_cfg["process_name"]
     process = setup.base_processes[process_name]
     processors_cfg, processor_instances = setup.get_processors(

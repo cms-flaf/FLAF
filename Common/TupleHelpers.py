@@ -205,7 +205,9 @@ def copyFileContent(
     # Histograms are accumulated (added) across inputs with the same out_path.
     # Trees are collected as a list of (file_path, internal_path) sources for TChain.
     histograms = {}  # out_path -> ROOT TH1
-    records = {}  # out_path -> title of a TNamed; inputs with the same out_path must agree
+    records = (
+        {}
+    )  # out_path -> title of a TNamed; inputs with the same out_path must agree
     trees = {}  # out_path -> [(file_path, internal_path), ...]
     # out_path -> function giving the counter name of an array collection, when not n<collection>
     counter_names = {}

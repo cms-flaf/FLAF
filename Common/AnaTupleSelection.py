@@ -38,17 +38,23 @@ def check_selection(selection):
         raise RuntimeError("anaTuple.selection.cuts must be a mapping of named cuts.")
     rules = selection["apply"]
     if not isinstance(rules, list) or not rules:
-        raise RuntimeError("anaTuple.selection.apply must be a non-empty list of rules.")
+        raise RuntimeError(
+            "anaTuple.selection.apply must be a non-empty list of rules."
+        )
     for n, rule in enumerate(rules):
         where = f"anaTuple.selection.apply[{n}]"
         if not isinstance(rule, dict) or set(rule) != {"match", "cuts"}:
-            raise RuntimeError(f"{where}: a rule has exactly the keys 'match' and 'cuts'.")
+            raise RuntimeError(
+                f"{where}: a rule has exactly the keys 'match' and 'cuts'."
+            )
         match = rule["match"]
         if not isinstance(match, dict) or not match:
             raise RuntimeError(f"{where}.match must be a non-empty mapping.")
         unknown = sorted(set(match) - set(MATCH_KEYS))
         if unknown:
-            raise RuntimeError(f"{where}.match: unknown keys {unknown}; known: {list(MATCH_KEYS)}.")
+            raise RuntimeError(
+                f"{where}.match: unknown keys {unknown}; known: {list(MATCH_KEYS)}."
+            )
         unknown_cuts = sorted(set(rule["cuts"]) - set(cuts))
         if unknown_cuts:
             raise RuntimeError(
@@ -68,9 +74,11 @@ def selection_cuts(selection, dataset_name, dataset_cfg):
     }
     for rule in selection["apply"]:
         if all(
-            any(fnmatch.fnmatchcase(sample[key], name) for name in _names(value))
-            if key == "dataset"
-            else sample[key] in _names(value)
+            (
+                any(fnmatch.fnmatchcase(sample[key], name) for name in _names(value))
+                if key == "dataset"
+                else sample[key] in _names(value)
+            )
             for key, value in rule["match"].items()
         ):
             return list(rule["cuts"])
@@ -90,7 +98,9 @@ def active_trigger_paths(global_params, trigger_dict, is_data):
     paths = set()
     for name in active:
         if name not in trigger_dict:
-            raise RuntimeError(f"Active trigger '{name}' is not defined in triggers.yaml.")
+            raise RuntimeError(
+                f"Active trigger '{name}' is not defined in triggers.yaml."
+            )
         entry = trigger_dict[name]
         key = "path" if "path" in entry else ("path_data" if is_data else "path_MC")
         paths.update(entry[key])

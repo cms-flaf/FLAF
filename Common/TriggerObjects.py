@@ -74,10 +74,14 @@ def load_bit_names(path=None):
                     and len(entry) == 3
                     and all(isinstance(x, str) for x in entry)
                 ):
-                    fail(f"{where}: expected <bit>: [ <name>, <description>, <selection> ].")
+                    fail(
+                        f"{where}: expected <bit>: [ <name>, <description>, <selection> ]."
+                    )
                 name, description, selection = entry
                 if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", name):
-                    fail(f"{where}: '{name}' is not a valid column name (letters and digits).")
+                    fail(
+                        f"{where}: '{name}' is not a valid column name (letters and digits)."
+                    )
                 if name in FIELDS:
                     fail(f"{where}: '{name}' is the name of a field.")
                 if name in [n for n, _, _ in layout.values()]:
@@ -137,7 +141,9 @@ def bit_names(title, table, types, nano_version):
     result = {}
     for obj_type in types:
         if obj_type not in TYPES:
-            raise RuntimeError(f"Unknown trigger-object type '{obj_type}'; known: {list(TYPES)}.")
+            raise RuntimeError(
+                f"Unknown trigger-object type '{obj_type}'; known: {list(TYPES)}."
+            )
         _, nano_class = TYPES[obj_type]
         layout = table.get(obj_type, {}).get(nano_version, {})
         in_file = described.get(nano_class, {})
@@ -160,7 +166,9 @@ def bit_names(title, table, types, nano_version):
 def trigger_object_config(trigger_objects):
     """(types, fields) of the anaTuple.trigger_objects block."""
     if not isinstance(trigger_objects, dict):
-        raise RuntimeError("anaTuple.trigger_objects must be a mapping (types, fields).")
+        raise RuntimeError(
+            "anaTuple.trigger_objects must be a mapping (types, fields)."
+        )
     unknown = sorted(set(trigger_objects) - {"types", "fields"})
     if unknown:
         raise RuntimeError(f"Unknown anaTuple.trigger_objects keys {unknown}.")
@@ -169,14 +177,20 @@ def trigger_object_config(trigger_objects):
         raise RuntimeError("anaTuple.trigger_objects.types is empty.")
     unknown_types = [t for t in types if t not in TYPES]
     if unknown_types:
-        raise RuntimeError(f"Unknown trigger-object types {unknown_types}; known: {list(TYPES)}.")
+        raise RuntimeError(
+            f"Unknown trigger-object types {unknown_types}; known: {list(TYPES)}."
+        )
     fields = list(trigger_objects.get("fields", DEFAULT_FIELDS))
     unknown_fields = [f for f in fields if f not in FIELDS]
     if unknown_fields:
-        raise RuntimeError(f"Unknown trigger-object fields {unknown_fields}; known: {list(FIELDS)}.")
+        raise RuntimeError(
+            f"Unknown trigger-object fields {unknown_fields}; known: {list(FIELDS)}."
+        )
     for required in ("pt", "eta", "phi"):
         if required not in fields:
-            raise RuntimeError(f"anaTuple.trigger_objects.fields must include {required}.")
+            raise RuntimeError(
+                f"anaTuple.trigger_objects.fields must include {required}."
+            )
     return types, fields
 
 
@@ -189,9 +203,7 @@ def define_trigger_objects(
 ):
     """Define the per-type trigger-object columns on df. Returns (df, columns)."""
     types, fields = trigger_object_config(trigger_objects)
-    names = bit_names(
-        filter_bits_title, table or load_bit_names(), types, nano_version
-    )
+    names = bit_names(filter_bits_title, table or load_bit_names(), types, nano_version)
     import ROOT
 
     if not hasattr(ROOT, "trigger_objects"):
@@ -210,6 +222,9 @@ def define_trigger_objects(
             columns.append(column)
         for bit, name in names[obj_type]:
             column = f"{coll}_{name}"
-            df = df.Define(column, f"::trigger_objects::filterBit(TrigObj_filterBits, {idx}, {bit})")
+            df = df.Define(
+                column,
+                f"::trigger_objects::filterBit(TrigObj_filterBits, {idx}, {bit})",
+            )
             columns.append(column)
     return df, columns

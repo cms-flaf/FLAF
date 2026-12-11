@@ -201,7 +201,7 @@ class AnaTupleProducerMixin:
     def use_cmssw_env(self):
         return self.common(
             lambda setup: anaTupleParam(setup.global_params, "use_cmssw_env", False),
-            "use_cmssw_env (anaTuple)",
+            "anaTuple.use_cmssw_env (use_cmssw_env_AnaTupleProduction)",
         )
 
     def producer_settings(self):
@@ -230,7 +230,7 @@ class AnaTupleProducerMixin:
         return merged_params(
             self.common(
                 lambda setup: anaTupleParam(setup.global_params, "scheduling"),
-                "scheduling (anaTuple)",
+                "anaTuple.scheduling (anaTuple_scheduling)",
             )
         )
 

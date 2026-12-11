@@ -49,7 +49,9 @@ class VariationCaches(unittest.TestCase):
         cls.anatuple = os.path.join(cls.tmp.name, "anaTuple.root")
         cls.cache = os.path.join(cls.tmp.name, "cache.root")
         cls.short_cache = os.path.join(cls.tmp.name, "short_cache.root")
-        base = ROOT.RDataFrame(N).Define("FullEventId", "static_cast<ULong64_t>(rdfentry_)")
+        base = ROOT.RDataFrame(N).Define(
+            "FullEventId", "static_cast<ULong64_t>(rdfentry_)"
+        )
         base = base.Define("valid", "true").Define("x", "static_cast<float>(rdfentry_)")
         snapshot(base, "Events", cls.anatuple, ["FullEventId", "valid", "x"], False)
         for n, (tree, k) in enumerate(VARIATIONS.items()):

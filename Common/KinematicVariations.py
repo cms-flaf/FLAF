@@ -82,7 +82,9 @@ class KinematicVariations:
 
         module = load_module(os.path.join(os.environ["ANALYSIS_PATH"], self.interface))
         if not hasattr(module, "apply"):
-            raise RuntimeError(f"The variation interface {self.interface} has no apply().")
+            raise RuntimeError(
+                f"The variation interface {self.interface} has no apply()."
+            )
         return module
 
     def stored_sources(self):
@@ -153,9 +155,9 @@ def check_record(file_record, own_record, file_name):
                 "every variation that uses it downstream (kinematic_variations.compute), or "
                 "produce new anaTuples."
             )
-        if Corrections.kinematicRecordKey(produced[name]) != Corrections.kinematicRecordKey(
-            own_record[name]
-        ):
+        if Corrections.kinematicRecordKey(
+            produced[name]
+        ) != Corrections.kinematicRecordKey(own_record[name]):
             raise RuntimeError(
                 f"{file_name} was produced with another {name} than the configuration here "
                 f"gives:\nproduction: {record_json(produced[name])}\n"
@@ -197,7 +199,9 @@ def input_columns(*, corrections, setup, isData):
     import FLAF.Common.BaselineSelection as Baseline
 
     columns = set(corrections.kinematicInputBranches())
-    for obj in Baseline.ana_reco_object_collections[setup.global_params["nano_version"]]:
+    for obj in Baseline.ana_reco_object_collections[
+        setup.global_params["nano_version"]
+    ]:
         if "MET" in obj:
             columns.update([f"{obj}_pt", f"{obj}_phi"])
         else:
@@ -212,9 +216,7 @@ def input_columns(*, corrections, setup, isData):
 
 def check_input_columns(df, columns, file_name):
     """Raise with every missing column; "a|b" is satisfied by either."""
-    missing = [
-        c for c in columns if not any(df.HasColumn(alt) for alt in c.split("|"))
-    ]
+    missing = [c for c in columns if not any(df.HasColumn(alt) for alt in c.split("|"))]
     if missing:
         raise RuntimeError(
             f"{file_name} lacks the columns {missing}, which the kinematic variations computed "

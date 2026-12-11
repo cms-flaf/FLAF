@@ -24,7 +24,10 @@ SELECTION = {
     "loose_id": {"Muon": "Muon_looseId"},
     "cuts": {"object_counts": "nMuonLoose >= 2", "active_triggers": True},
     "apply": [
-        {"match": {"dataset": "DYto2Mu_*", "process_group": "backgrounds"}, "cuts": ["object_counts"]},
+        {
+            "match": {"dataset": "DYto2Mu_*", "process_group": "backgrounds"},
+            "cuts": ["object_counts"],
+        },
         {"match": {"process_group": "signals"}, "cuts": []},
         {
             "match": {"process_group": ["data", "backgrounds"]},
@@ -40,7 +43,9 @@ def sample(process_group, process="P"):
 
 class Rules(unittest.TestCase):
     def test_first_matching_rule(self):
-        self.assertEqual(selection_cuts(SELECTION, "GluGluToRadion_M300", sample("signals")), [])
+        self.assertEqual(
+            selection_cuts(SELECTION, "GluGluToRadion_M300", sample("signals")), []
+        )
         self.assertEqual(
             selection_cuts(SELECTION, "Muon_Run2022F", sample("data", "data")),
             ["object_counts", "active_triggers"],
@@ -60,14 +65,24 @@ class Rules(unittest.TestCase):
             "cuts": {"c": "x"},
             "apply": [
                 {"match": {"process": ["TT", "ST"]}, "cuts": ["c"]},
-                {"match": {"process_group": ["backgrounds", "signals", "data"]}, "cuts": []},
+                {
+                    "match": {"process_group": ["backgrounds", "signals", "data"]},
+                    "cuts": [],
+                },
             ],
         }
-        self.assertEqual(selection_cuts(selection, "ds", sample("backgrounds", "ST")), ["c"])
-        self.assertEqual(selection_cuts(selection, "ds", sample("backgrounds", "DY")), [])
+        self.assertEqual(
+            selection_cuts(selection, "ds", sample("backgrounds", "ST")), ["c"]
+        )
+        self.assertEqual(
+            selection_cuts(selection, "ds", sample("backgrounds", "DY")), []
+        )
 
     def test_no_matching_rule_raises(self):
-        selection = {"cuts": {}, "apply": [{"match": {"process_group": "signals"}, "cuts": []}]}
+        selection = {
+            "cuts": {},
+            "apply": [{"match": {"process_group": "signals"}, "cuts": []}],
+        }
         with self.assertRaisesRegex(RuntimeError, "No rule .* TTto2L2Nu"):
             selection_cuts(selection, "TTto2L2Nu", sample("backgrounds", "TT"))
 
@@ -78,9 +93,15 @@ class Rules(unittest.TestCase):
             ({"cuts": {}, "apply": []}, "non-empty list"),
             ({"cuts": {}, "apply": [{"match": {"process_group": "data"}}]}, "exactly"),
             ({"cuts": {}, "apply": [{"match": {}, "cuts": []}]}, "non-empty mapping"),
-            ({"cuts": {}, "apply": [{"match": {"group": "data"}, "cuts": []}]}, "group"),
             (
-                {"cuts": {"a": "x"}, "apply": [{"match": {"process": "TT"}, "cuts": ["b"]}]},
+                {"cuts": {}, "apply": [{"match": {"group": "data"}, "cuts": []}]},
+                "group",
+            ),
+            (
+                {
+                    "cuts": {"a": "x"},
+                    "apply": [{"match": {"process": "TT"}, "cuts": ["b"]}],
+                },
                 "'b'",
             ),
         ]:
@@ -91,10 +112,19 @@ class Rules(unittest.TestCase):
 
 TRIGGERS = {
     "singleIsoMu": {"path": ["HLT_IsoMu24"]},
-    "singleEle": {"path_MC": ["HLT_Ele30_WPTight_Gsf"], "path_data": ["HLT_Ele30_WPTight_Gsf", "HLT_Ele32_WPTight_Gsf"]},
+    "singleEle": {
+        "path_MC": ["HLT_Ele30_WPTight_Gsf"],
+        "path_data": ["HLT_Ele30_WPTight_Gsf", "HLT_Ele32_WPTight_Gsf"],
+    },
     "inactive": {"path": ["HLT_PFHT1050"]},
 }
-GLOBAL = {"triggers": {"mu": ["singleIsoMu"], "e": ["singleEle"], "eMu": ["singleIsoMu", "singleEle"]}}
+GLOBAL = {
+    "triggers": {
+        "mu": ["singleIsoMu"],
+        "e": ["singleEle"],
+        "eMu": ["singleIsoMu", "singleEle"],
+    }
+}
 
 
 class ActiveTriggers(unittest.TestCase):
@@ -110,7 +140,9 @@ class ActiveTriggers(unittest.TestCase):
 
     def test_undefined_trigger_raises(self):
         with self.assertRaisesRegex(RuntimeError, "singleTau"):
-            active_trigger_paths({"triggers": {"tauTau": ["singleTau"]}}, TRIGGERS, False)
+            active_trigger_paths(
+                {"triggers": {"tauTau": ["singleTau"]}}, TRIGGERS, False
+            )
 
     @pytest.mark.needs_root
     def test_or_column(self):

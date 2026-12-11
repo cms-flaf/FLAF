@@ -87,7 +87,9 @@ class WithSection(unittest.TestCase):
                 continue
             with self.subTest(old_name=old_name):
                 params = dict(self.params, **{old_name: "x"})
-                with self.assertRaisesRegex(RuntimeError, f"{old_name} -> anaTuple.{name}"):
+                with self.assertRaisesRegex(
+                    RuntimeError, f"{old_name} -> anaTuple.{name}"
+                ):
                     check_anaTuple_section(params)
 
     def test_unknown_parameter_raises(self):

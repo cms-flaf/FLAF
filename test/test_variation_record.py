@@ -70,7 +70,9 @@ def write_variation(path, entries, variation, event_offset=0, record=None):
         "TrigObjMu_pt",
         "ROOT::RVecF(rdfentry_ % 3, static_cast<float>(20 + rdfentry_))",
     )
-    df = df.Define("TrigObjMu_SingleMu", "ROOT::RVec<bool>(rdfentry_ % 3, rdfentry_ % 2 == 0)")
+    df = df.Define(
+        "TrigObjMu_SingleMu", "ROOT::RVec<bool>(rdfentry_ % 3, rdfentry_ % 2 == 0)"
+    )
     columns = [
         "FullEventId",
         "run",

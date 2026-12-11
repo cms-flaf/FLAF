@@ -120,7 +120,10 @@ class CommittedTable(unittest.TestCase):
                 with self.subTest(label=label, version=version):
                     with self.assertRaisesRegex(RuntimeError, "differ"):
                         TriggerObjects.bit_names(
-                            entry["title"], self.table, ["Ele", "Tau", "Photon"], version
+                            entry["title"],
+                            self.table,
+                            ["Ele", "Tau", "Photon"],
+                            version,
                         )
 
     def test_bits_the_analyses_use(self):

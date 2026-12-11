@@ -54,7 +54,7 @@ TREES = {
     ("JES", "Down"): "Events__JES__Down",
 }
 
-INTERFACE = '''
+INTERFACE = """
 def prepare(df, *, corrections, setup, isData):
     return df.Define("x_shift", "0.5f")
 
@@ -68,7 +68,7 @@ def apply(df, source, scale, *, computed, corrections, setup, isData):
 
 def input_columns(*, corrections, setup, isData):
     return ["x"]
-'''
+"""
 
 
 def histtuple_def():
@@ -92,7 +92,9 @@ def write_inputs(directory, record):
     for n, ((source, scale), tree) in enumerate(TREES.items()):
         options = ROOT.RDF.RSnapshotOptions()
         options.fMode = "UPDATE" if n else "RECREATE"
-        df = ROOT.RDataFrame(N).Define("FullEventId", "static_cast<ULong64_t>(rdfentry_)")
+        df = ROOT.RDataFrame(N).Define(
+            "FullEventId", "static_cast<ULong64_t>(rdfentry_)"
+        )
         df = df.Define("valid", "true")
         df = df.Define("period", f"static_cast<int>({ERA_IDS[ERA]})")
         df = df.Define("event", "static_cast<ULong64_t>(rdfentry_)")
@@ -104,7 +106,10 @@ def write_inputs(directory, record):
             df = df.Define("x__delta", f"{SHIFT[scale]}f")
             x_column = "x__delta"
         df.Snapshot(
-            tree, anatuple, ["FullEventId", "valid", "period", "event", x_column], options
+            tree,
+            anatuple,
+            ["FullEventId", "valid", "period", "event", x_column],
+            options,
         )
         df = ROOT.RDataFrame(N).Define(
             "score", f"static_cast<float>(rdfentry_ + {CACHE_OFFSET[tree]})"
@@ -179,7 +184,9 @@ class CreateHistTuple(unittest.TestCase):
         for file_name in files:
             with uproot.open(file_name) as f:
                 for key in f.keys(cycle=False):
-                    result[key] = f[key].arrays(["FullEventId", "x", "score"], library="np")
+                    result[key] = f[key].arrays(
+                        ["FullEventId", "x", "score"], library="np"
+                    )
         return result
 
     def check_outputs(self, result):

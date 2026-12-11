@@ -330,7 +330,8 @@ def mergeAnaTuples(
 
 def copyVariationRecord(input_roots, root_outputs):
     """The variation_config record of the inputs, which must be the same in all of them, into
-    every output. Inputs without it (anaTuples made before it existed) give outputs without it."""
+    every output. Inputs without it (anaTuples made before it existed) give outputs without it.
+    """
     records = {file_name: read_record(file_name) for file_name in input_roots}
     reference = records[input_roots[0]]
     differing = [name for name, record in records.items() if record != reference]

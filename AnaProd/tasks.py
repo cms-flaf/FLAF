@@ -26,6 +26,7 @@ from FLAF.run_tools.law_customizations import (
     CrabWorkflow,
     copy_param,
 )
+from FLAF.Common.KinematicVariations import KinematicVariations
 from FLAF.Common.Setup import anaTupleParam
 from FLAF.Common.Utilities import getCustomisationSplit, ServiceThread
 from .AnaTupleFileList import CreateMergePlan
@@ -286,6 +287,11 @@ class AnaTupleProducerMixin:
             cmd.append("--compute-unc-variations")
         if store_noncentral:
             cmd.append("--store-noncentral")
+            stored = KinematicVariations(
+                self.global_params, self.setup.weights_config
+            ).stored_sources()
+            if stored is not None:
+                cmd.extend(["--uncertainties", ",".join(stored)])
         if self.test > 0:
             cmd.extend(["--nEvents", str(self.test)])
         if self.user_custom:

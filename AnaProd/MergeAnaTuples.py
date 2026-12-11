@@ -13,6 +13,7 @@ if __name__ == "__main__":
 
 from FLAF.Common.Setup import Setup, anaTupleParam
 from FLAF.Common.TupleHelpers import copyFileContent
+from FLAF.Common.KinematicVariations import RECORD_NAME, read_record, record_json
 from Corrections.Corrections import Corrections
 from Corrections.CorrectionsCore import central, getSystName, getScales
 from FLAF.AnaProd.anaTupleProducer import DefaultAnaCacheProcessor
@@ -324,6 +325,32 @@ def mergeAnaTuples(
         copyHistograms=True,
         appendIfExists=True,
     )
+    copyVariationRecord(input_roots, root_outputs)
+
+
+def copyVariationRecord(input_roots, root_outputs):
+    """The variation_config record of the inputs, which must be the same in all of them, into
+    every output. Inputs without it (anaTuples made before it existed) give outputs without it."""
+    records = {file_name: read_record(file_name) for file_name in input_roots}
+    reference = records[input_roots[0]]
+    differing = [name for name, record in records.items() if record != reference]
+    if differing:
+        raise RuntimeError(
+            f"The {RECORD_NAME} record of {differing} differs from the one of "
+            f"{input_roots[0]}: the inputs of one merge come from different productions."
+        )
+    if reference is None:
+        return
+    for output in root_outputs:
+        output_file = ROOT.TFile.Open(output, "UPDATE")
+        try:
+            output_file.WriteTObject(
+                ROOT.TNamed(RECORD_NAME, record_json(reference)),
+                RECORD_NAME,
+                "Overwrite",
+            )
+        finally:
+            output_file.Close()
 
 
 if __name__ == "__main__":

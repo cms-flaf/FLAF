@@ -187,7 +187,11 @@ def copyFileContent(
 
     inputs = processInputs(inputs)
 
-    known_types = [("TTree", "tree"), ("TH[1-9][0-9]*.", "histogram")]
+    known_types = [
+        ("TTree", "tree"),
+        ("TH[1-9][0-9]*.", "histogram"),
+        ("TNamed$", "record"),
+    ]
 
     def get_obj_type(classname):
         for pattern, obj_type in known_types:
@@ -201,6 +205,7 @@ def copyFileContent(
     # Histograms are accumulated (added) across inputs with the same out_path.
     # Trees are collected as a list of (file_path, internal_path) sources for TChain.
     histograms = {}  # out_path -> ROOT TH1
+    records = {}  # out_path -> title of a TNamed; inputs with the same out_path must agree
     trees = {}  # out_path -> [(file_path, internal_path), ...]
     # out_path -> function giving the counter name of an array collection, when not n<collection>
     counter_names = {}
@@ -230,12 +235,14 @@ def copyFileContent(
                 )
             is_tree = obj_type == "tree"
             is_hist = obj_type == "histogram"
+            is_record = obj_type == "record"
 
             # Prefix/suffix apply to the leaf name only; directory path is preserved.
             out_path = f"{dir_prefix}{inp['name_prefix']}{obj_name}{inp['name_suffix']}"
 
             if not (
-                (inp["copyTrees"] and is_tree) or (inp["copyHistograms"] and is_hist)
+                (inp["copyTrees"] and is_tree)
+                or (inp["copyHistograms"] and (is_hist or is_record))
             ):
                 if verbose > 1:
                     print(f'Skipping object "{internal_path}" of type "{classname}"')
@@ -246,7 +253,14 @@ def copyFileContent(
                     f"{inp['file']}/{internal_path} -> {out_path} (type='{classname}')"
                 )
 
-            if is_hist:
+            if is_record:
+                title = str(key.ReadObj().GetTitle())
+                if records.setdefault(out_path, title) != title:
+                    raise RuntimeError(
+                        f"{inp['file']}/{internal_path}: differs from the {out_path} of an "
+                        "earlier input."
+                    )
+            elif is_hist:
                 obj = key.ReadObj()
                 obj.SetDirectory(ROOT.nullptr)
                 # PyROOT does not own what ReadObj() returns; detached, the histogram would be
@@ -329,7 +343,7 @@ def copyFileContent(
                                     writeTree(uproot_out, out_path, grouped)
 
         # Phase 2: empty trees + histograms → ROOT.
-        if empty_tree_sources or histograms:
+        if empty_tree_sources or histograms or records:
             root_open_mode = "UPDATE" if os.path.exists(outputFile) else "RECREATE"
             root_out = ROOT.TFile.Open(outputFile, root_open_mode, "", root_comp)
             if not root_out or root_out.IsZombie():
@@ -350,6 +364,19 @@ def copyFileContent(
                             cloned.Write("", ROOT.TObject.kOverwrite)
                         finally:
                             src_file.Close()
+
+                for out_path, title in records.items():
+                    parts = out_path.split("/")
+                    target_dir = get_or_create_dir(root_out, parts[:-1])
+                    leaf = parts[-1]
+                    existing = target_dir.Get(leaf)
+                    if existing and str(existing.GetTitle()) != title:
+                        raise RuntimeError(
+                            f"{outputFile}/{out_path}: differs from the one of the inputs."
+                        )
+                    if not existing:
+                        target_dir.cd()
+                        ROOT.TNamed(leaf, title).Write(leaf)
 
                 for out_path, hist in histograms.items():
                     parts = out_path.split("/")

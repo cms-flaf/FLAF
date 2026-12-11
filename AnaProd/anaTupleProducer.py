@@ -16,6 +16,7 @@ import FLAF.Common.Utilities as Utilities
 import FLAF.Common.ReportTools as ReportTools
 import FLAF.Common.triggerSel as Triggers
 import FLAF.Common.TriggerObjects as TriggerObjects
+import FLAF.Common.KinematicVariations as KinematicVariations
 from FLAF.Common.Setup import Setup, anaTupleParam
 from FLAF.Common.shared_mc import shared_mc_in_era_expr, shared_mc_split
 from FLAF.AnaProd.CostModel import chunk_bounds, scaled_bounds
@@ -536,6 +537,31 @@ def createAnatuple(
                         )
                     )
 
+    # What the kinematic variations of this file are made of, for the stages that compute others
+    # downstream. Written into the central output only: the fuse step renames the non-tree
+    # objects of the other outputs.
+    variation_record = None
+    central_output = None
+    if "kinematic_variations" in setup.global_params:
+        variation_record = KinematicVariations.record_json(
+            {
+                "kinematic_corrections": corrections.kinematicRecord(),
+                "stored_variations": sorted(
+                    f"{output['unc_source']}__{output['unc_scale']}"
+                    for output in report["output_files"]
+                    if output["unc_source"] != central
+                ),
+            }
+        )
+        central_outputs = [
+            output["file_name"]
+            for output in report["output_files"]
+            if output["unc_source"] == central
+        ]
+        if len(central_outputs) != 1:
+            raise RuntimeError(f"Expected one central output, got {central_outputs}.")
+        central_output = central_outputs[0]
+
     hist_time = ROOT.TH1D(f"time", f"time", 1, 0, 1)
     end_time = datetime.datetime.now()
     hist_time.SetBinContent(1, (end_time - start_time).total_seconds())
@@ -547,6 +573,12 @@ def createAnatuple(
         outputRootFile.WriteTObject(rep, f"Report", "Overwrite")
         if index == 0:
             outputRootFile.WriteTObject(hist_time, f"runtime", "Overwrite")
+        if fileName == central_output:
+            outputRootFile.WriteTObject(
+                ROOT.TNamed(KinematicVariations.RECORD_NAME, variation_record),
+                KinematicVariations.RECORD_NAME,
+                "Overwrite",
+            )
         outputRootFile.Close()
         # if print_cutflow:
         #     report.Print()

@@ -11,7 +11,11 @@ Configured by the optional `kinematic_variations` block of the analysis's global
 Without the block nothing is computed and every variation the producer makes is stored.
 """
 
+import json
+
 CENTRAL = "Central"
+# The record an anaTuple keeps of its kinematic corrections (a TNamed with a JSON title).
+RECORD_NAME = "variation_config"
 STORE_MODES = ("all", "consumed")
 KEYS = ("compute", "store", "interface")
 
@@ -64,3 +68,21 @@ class KinematicVariations:
         if self.store == "all":
             return None
         return [CENTRAL] + [s for s in self.consumed if not self.is_computed(s)]
+
+
+def record_json(record):
+    return json.dumps(record, sort_keys=True, indent=1)
+
+
+def read_record(file_name):
+    """The variation_config record of an anaTuple file, or None for a file without it."""
+    import ROOT
+
+    root_file = ROOT.TFile.Open(file_name, "READ")
+    if not root_file or root_file.IsZombie():
+        raise RuntimeError(f"Cannot open {file_name}")
+    try:
+        obj = root_file.Get(RECORD_NAME)
+        return None if not obj else json.loads(str(obj.GetTitle()))
+    finally:
+        root_file.Close()

@@ -475,6 +475,7 @@ ANATUPLE_PARAMS = {
     "events_per_file": "nEventsPerFile",
     "trigger_objects": None,
     "selection": None,
+    "gen_particles": None,
 }
 
 

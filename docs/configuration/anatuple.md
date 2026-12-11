@@ -25,6 +25,7 @@ anaTuple:
 | `shift_invariant_columns` | Regular expressions of the columns no shift changes, see [`AnaTupleFileTask`](../reference/tasks.md#anatuplefiletask). |
 | `trigger_objects` | [Trigger objects](#trigger-objects) stored per object type. |
 | `selection` | [Preselection](#selection) applied at production. |
+| `gen_particles` | [Pruning of the stored GenPart collection](#generator-particles). |
 
 An analysis without the section keeps the first six parameters at top level, under the names
 `anaTupleDef`, `nEventsPerFile`, `use_cmssw_env_AnaTupleProduction`, `anaTuple_scheduling`,
@@ -120,3 +121,35 @@ helpers are in `FLAF/Common/AnaTupleSelection.py` (`selection_cuts`, `active_tri
 The active triggers are those of the `triggers` block of `global.yaml`. In data a path missing from
 a file counts as false; in MC it is an error. A dataset that sets `applyTriggerFilter` is refused
 while the selection is set: the dataset gets a rule of its own instead.
+
+## Generator particles
+
+`gen_particles` prunes the GenPart collection the anaTuple stores, with the keep/drop rules of CMSSW's
+GenParticlePruner, applied in order:
+
+```yaml
+anaTuple:
+  gen_particles:
+    - "drop *"
+    - "+keep (abs(GenPart_pdgId) == 11 || abs(GenPart_pdgId) == 13 || abs(GenPart_pdgId) == 15) && GenPart_isPrompt && GenPart_isFirstCopy"
+    - "keep++ (abs(GenPart_pdgId) == 11 || abs(GenPart_pdgId) == 13 || abs(GenPart_pdgId) == 15) && GenPart_isPrompt && GenPart_isFirstCopy"
+```
+
+| Rule | Particles |
+|---|---|
+| `keep <selection>`, `drop <selection>` | those the selection accepts |
+| `+keep`, `+drop` | ... and their mothers |
+| `++keep`, `++drop` | ... and all their ancestors |
+| `keep+`, `drop+` | ... and their daughters |
+| `keep++`, `drop++` | ... and all their descendants |
+
+A selection is `*` or a C++ expression on the GenPart columns, evaluated for all particles at once; the
+bits of `GenPart_statusFlags` are available as boolean columns (`GenPart_isPrompt`,
+`GenPart_isHardProcess`, `GenPart_fromHardProcess`, `GenPart_isFirstCopy`, `GenPart_isLastCopy`, ...).
+The mother index of a kept particle points to its nearest kept ancestor. Only the stored columns are
+pruned: everything the production computes from GenPart sees the full collection.
+
+The rules above keep what FLAF's generator leptons (`GenLepton::fromNanoAOD`) read: each prompt
+charged lepton, its direct mothers and all its descendants. In a 2022 TT sample they reproduce the
+generator leptons of the full collection exactly, with 8.7 instead of 51 particles per event.
+

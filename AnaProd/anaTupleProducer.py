@@ -17,6 +17,7 @@ import FLAF.Common.ReportTools as ReportTools
 import FLAF.Common.triggerSel as Triggers
 import FLAF.Common.TriggerObjects as TriggerObjects
 import FLAF.Common.KinematicVariations as KinematicVariations
+import FLAF.Common.GenParticlePruning as GenParticlePruning
 from FLAF.Common.Setup import Setup, anaTupleParam
 from FLAF.Common.shared_mc import shared_mc_in_era_expr, shared_mc_split
 from FLAF.AnaProd.CostModel import chunk_bounds, scaled_bounds
@@ -504,6 +505,14 @@ def createAnatuple(
             branch_name = f"{leg_name}_legType"
             if branch_name in dfw.colToSave:
                 dfw.Redefine(branch_name, f"static_cast<int>({branch_name})")
+        gen_particle_rules = anaTupleParam(setup.global_params, "gen_particles")
+        if gen_particle_rules is not None:
+            # Only the stored GenPart columns: what this job computed from GenPart saw all of it.
+            dfw.df = GenParticlePruning.prune(
+                dfw.df,
+                gen_particle_rules,
+                [c for c in dfw.colToSave if c.startswith("GenPart_")],
+            )
         varToSave = Utilities.ListToVector(dfw.colToSave)
         outfile_prefix = inFile.split("/")[-1]
         outfile_prefix = outfile_prefix.split(".")[0]

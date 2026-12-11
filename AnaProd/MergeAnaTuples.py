@@ -331,10 +331,17 @@ def mergeAnaTuples(
 def copyVariationRecord(input_roots, root_outputs):
     """The variation_config record of the inputs, which must be the same in all of them, into
     every output. Inputs without it (anaTuples made before it existed) give outputs without it.
+    The payload paths may differ: every job of a production has its own ANALYSIS_PATH.
     """
     records = {file_name: read_record(file_name) for file_name in input_roots}
     reference = records[input_roots[0]]
-    differing = [name for name, record in records.items() if record != reference]
+
+    def key(record):
+        return None if record is None else Corrections.kinematicRecordKey(record)
+
+    differing = [
+        name for name, record in records.items() if key(record) != key(reference)
+    ]
     if differing:
         raise RuntimeError(
             f"The {RECORD_NAME} record of {differing} differs from the one of "

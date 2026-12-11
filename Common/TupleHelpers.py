@@ -205,9 +205,9 @@ def copyFileContent(
     # Histograms are accumulated (added) across inputs with the same out_path.
     # Trees are collected as a list of (file_path, internal_path) sources for TChain.
     histograms = {}  # out_path -> ROOT TH1
-    records = (
-        {}
-    )  # out_path -> title of a TNamed; inputs with the same out_path must agree
+    # out_path -> title of a TNamed, from the first input that has it. Whether the records of the
+    # inputs agree is for the caller to check (MergeAnaTuples.copyVariationRecord).
+    records = {}
     trees = {}  # out_path -> [(file_path, internal_path), ...]
     # out_path -> function giving the counter name of an array collection, when not n<collection>
     counter_names = {}
@@ -256,12 +256,7 @@ def copyFileContent(
                 )
 
             if is_record:
-                title = str(key.ReadObj().GetTitle())
-                if records.setdefault(out_path, title) != title:
-                    raise RuntimeError(
-                        f"{inp['file']}/{internal_path}: differs from the {out_path} of an "
-                        "earlier input."
-                    )
+                records.setdefault(out_path, str(key.ReadObj().GetTitle()))
             elif is_hist:
                 obj = key.ReadObj()
                 obj.SetDirectory(ROOT.nullptr)
@@ -371,12 +366,7 @@ def copyFileContent(
                     parts = out_path.split("/")
                     target_dir = get_or_create_dir(root_out, parts[:-1])
                     leaf = parts[-1]
-                    existing = target_dir.Get(leaf)
-                    if existing and str(existing.GetTitle()) != title:
-                        raise RuntimeError(
-                            f"{outputFile}/{out_path}: differs from the one of the inputs."
-                        )
-                    if not existing:
+                    if not target_dir.Get(leaf):
                         target_dir.cd()
                         ROOT.TNamed(leaf, title).Write(leaf)
 

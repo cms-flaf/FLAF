@@ -49,6 +49,13 @@ RECORD = {
     "kinematic_corrections": {"JEC": {"options": {}}},
     "stored_variations": ["JES__Down", "JES__Up"],
 }
+
+
+def record_with_payload(path, sha256):
+    jec = {"options": {}, "provider": {"args": [{"file": path, "sha256": sha256}]}}
+    return {**RECORD, "kinematic_corrections": {"JEC": jec}}
+
+
 TRIGGER_OBJECT_COLUMNS = ["TrigObjMu_pt", "TrigObjMu_SingleMu"]
 
 
@@ -193,6 +200,10 @@ class Merge(unittest.TestCase):
             ("a", RECORD, 0),
             ("b", RECORD, 100),
             ("other", {**RECORD, "stored_variations": []}, 200),
+            # The same payload unpacked under the job directory of another job, and another one.
+            ("job1", record_with_payload("/job_1/bundle/mu.json", "aa"), 500),
+            ("job2", record_with_payload("/job_2/bundle/mu.json", "aa"), 600),
+            ("changed", record_with_payload("/job_2/bundle/mu.json", "bb"), 700),
             ("none", None, 300),
             ("none2", None, 400),
         ]:
@@ -235,6 +246,23 @@ class Merge(unittest.TestCase):
             run_merge(
                 os.path.join(self.tmp.name, "merge_a_none"),
                 [self.fused["a"], self.fused["none"]],
+            )
+
+    def test_payload_paths_of_other_jobs(self):
+        outputs = run_merge(
+            os.path.join(self.tmp.name, "merge_jobs"),
+            [self.fused["job1"], self.fused["job2"]],
+        )
+        for output in outputs:
+            self.assertEqual(
+                read_record(output), record_with_payload("/job_1/bundle/mu.json", "aa")
+            )
+
+    def test_changed_payload_raises(self):
+        with self.assertRaisesRegex(RuntimeError, "differs"):
+            run_merge(
+                os.path.join(self.tmp.name, "merge_changed"),
+                [self.fused["job1"], self.fused["changed"]],
             )
 
     def test_inputs_without_record(self):

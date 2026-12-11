@@ -537,6 +537,8 @@ class HistTupleProducerTask(Task, HTCondorWorkflow, CrabWorkflow, law.LocalWorkf
                 channels,
                 "--LAWrunVersion",
                 self.version,
+                "--nThreads",
+                str(self.n_cpus),
             ]
             if compute_unc_histograms:
                 HistTupleProducer_cmd.extend(

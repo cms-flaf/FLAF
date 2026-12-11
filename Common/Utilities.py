@@ -407,6 +407,17 @@ def GetValues(collection):
     return collection
 
 
+def HasTree(file_name, tree_name):
+    root_file = ROOT.TFile.Open(file_name, "READ")
+    if not root_file or root_file.IsZombie():
+        raise RuntimeError(f"Cannot open {file_name}")
+    try:
+        obj = root_file.Get(tree_name)
+        return bool(obj) and obj.InheritsFrom("TTree")
+    finally:
+        root_file.Close()
+
+
 def GetKeyNames(file, dir=""):
     if dir != "":
         file.cd(dir)
@@ -519,9 +530,17 @@ def create_processor_instances(global_params, processor_entries, stage, verbose=
 WPInit = False
 
 
-def CreateCorrections(setup, dataset_name, stage, aggregated_caches=None):
+def CreateCorrections(
+    setup,
+    dataset_name,
+    stage,
+    aggregated_caches=None,
+    apply_kinematic_corrections=False,
+):
     """A new Corrections instance for this dataset, era and stage. The caller keeps it for as
     long as the dataframes built with it (its correction providers are referred to by address).
+    apply_kinematic_corrections: also apply the kinematic corrections at this stage, to compute
+    kinematic variations here.
     """
     from Corrections.Corrections import Corrections
     import FLAF.Common.triggerSel as Triggers
@@ -581,6 +600,7 @@ def CreateCorrections(setup, dataset_name, stage, aggregated_caches=None):
         isData=isData,
         trigger_class=trigger_class,
         aggregated_caches=aggregated_caches,
+        apply_kinematic_corrections=apply_kinematic_corrections,
     )
 
 

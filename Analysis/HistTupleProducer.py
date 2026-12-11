@@ -8,6 +8,7 @@ if __name__ == "__main__":
 
 import FLAF.Common.Utilities as Utilities
 import FLAF.Common.HistBooking as HistBooking
+import FLAF.Common.KinematicVariations as Variations
 from FLAF.Common.Setup import Setup
 from FLAF.RunKit.run_tools import hadd_parallel
 
@@ -74,13 +75,19 @@ def createHistTuple(
     histTupleDef,
     isData,
     workingDir,
+    nThreads=1,
 ):
     treeName = setup.global_params.get("treeName", "Events")
     unc_cfg_dict = setup.weights_config
     hist_cfg_dict = setup.hists
     stage = "HistTuple"
+    variations = Variations.KinematicVariations(setup.global_params, unc_cfg_dict)
     corrections = Utilities.CreateCorrections(
-        setup, dataset_name, stage=stage, aggregated_caches=aggregatedCacheNames
+        setup,
+        dataset_name,
+        stage=stage,
+        aggregated_caches=aggregatedCacheNames,
+        apply_kinematic_corrections=bool(variations.compute),
     )
     histTupleDef.Initialize()
     histTupleDef.analysis_setup(setup)
@@ -105,109 +112,214 @@ def createHistTuple(
     for var in flatten_vars:
         DefineBinnedColumn(hist_cfg_dict, var)
 
+    all_variations = [
+        (unc_source, unc_scale)
+        for unc_source in [central] + list(scale_uncertainties)
+        for unc_scale in getScales(unc_source)
+    ]
+    computed = [v for v in all_variations if variations.is_computed(v[0])]
+    stored = [v for v in all_variations if not variations.is_computed(v[0])]
+    interface = None
+    if computed:
+        Variations.check_object_dependent_corrections(setup.global_params, stage)
+        interface = variations.interface_module()
+        if stored:
+            # Values computed here and values taken from the file go into one histogram set.
+            Variations.check_record(
+                Variations.read_record(inFileName),
+                corrections.kinematicRecord(),
+                inFileName,
+            )
+        # One event loop for every variation; a range cannot run multithreaded.
+        snapshotOptions.fLazy = True
+        if nThreads > 1 and range is None:
+            ROOT.EnableImplicitMT(nThreads)
+
+    def tree_name(unc_source, unc_scale):
+        return (
+            treeName if unc_source == central else f"Events__{unc_source}__{unc_scale}"
+        )
+
     snaps = []
     tmp_fileNames = []
     foreign_count = None
 
+    def apply_event_selection(df):
+        if range is not None:
+            df = df.Range(range)
+        if evtIds and len(evtIds) > 0:
+            df = df.Filter(
+                f"static const std::set<ULong64_t> evts = {{ {evtIds} }}; return evts.count(event) > 0;"
+            )
+        return df
+
+    def book(df, unc_source, unc_scale):
+        """Today's HistTuple body for one variation, from the dataframe that describes it to
+        its lazy or immediate snapshot."""
+        isCentral = unc_source == central
+        fullTreeName = tree_name(unc_source, unc_scale)
+        getDfw_kwargs = {}
+        signature = inspect.signature(histTupleDef.GetDfw)
+        if "stage" in signature.parameters:
+            getDfw_kwargs["stage"] = stage
+        dfw = histTupleDef.GetDfw(
+            df, setup, dataset_name, corrections=corrections, **getDfw_kwargs
+        )
+        dfw.corrections = corrections
+        for var in fullres_variables:
+            dfw.colToSave.append(var)
+
+        selection_tags = setup.global_params.get("histTuple_selectors", [])
+        selection_flags = []
+        for tag_name in selection_tags:
+            if not tag_name in setup.global_params:
+                raise RuntimeError(f"HistTuple Selector {tag_name} doesn't exist!")
+            tags = setup.global_params[tag_name]
+            tag_flags = tags if isinstance(tags, list) else list(tags.keys())
+            if len(tag_flags) > 0:
+                tag_flags_str = "(" + " || ".join(tag_flags) + ")"
+                selection_flags.append(tag_flags_str)
+        if len(selection_flags) > 0:
+            selection_str = " && ".join(selection_flags)
+            dfw.df = dfw.df.Filter(selection_str, "events of interest")
+
+        iter_descs = [
+            {"source": unc_source, "scale": unc_scale, "weight": "weight_Central"}
+        ]
+        if isCentral:
+            for unc_source_norm in norm_uncertainties:
+                for unc_scale_norm in getScales(unc_source_norm):
+                    iter_descs.append(
+                        {
+                            "source": unc_source_norm,
+                            "scale": unc_scale_norm,
+                            "weight": f"weight_{unc_source_norm}_{unc_scale_norm}",
+                        }
+                    )
+        for desc in iter_descs:
+            print(f"Defining the final weight for {desc['source']} {desc['scale']}")
+            histTupleDef.DefineWeightForHistograms(
+                dfw=dfw,
+                isData=isData,
+                uncName=desc["source"],
+                uncScale=desc["scale"],
+                unc_cfg_dict=unc_cfg_dict,
+                hist_cfg_dict=hist_cfg_dict,
+                global_params=setup.global_params,
+                final_weight_name=desc["weight"],
+                df_is_central=isCentral,
+                corrections=corrections,
+            )
+            dfw.colToSave.append(desc["weight"])
+
+        print("Defining binned columns")
+        for var in flatten_vars:
+            dfw.df = dfw.df.Define(f"{var}_bin", f"get_{var}_bin({var})")
+            dfw.colToSave.append(f"{var}_bin")
+
+        varToSave = Utilities.ListToVector(list(set(dfw.colToSave)))
+        tmp_fileName = os.path.join(workingDir, f"{fullTreeName}.root")
+        tmp_fileNames.append(tmp_fileName)
+        print("Creating snapshot")
+        snaps.append(
+            dfw.df.Snapshot(fullTreeName, tmp_fileName, varToSave, snapshotOptions)
+        )
+
+    # Variations taken from the file: one dataframe per tree, as without kinematic variations.
     centralTree = None
     centralCaches = None
     allRootFiles = {}
-    for unc_source in [central] + list(scale_uncertainties):
-        for unc_scale in getScales(unc_source):
-            print(f"Processing events for {unc_source} {unc_scale}")
-            isCentral = unc_source == central
-            fullTreeName = (
-                treeName if isCentral else f"Events__{unc_source}__{unc_scale}"
+    if computed and stored and stored[0][0] != central:
+        # The shifted trees read their deltas against the central tree of the file.
+        _, _, centralTree, centralCaches = Utilities.CreateDataFrame(
+            treeName=treeName,
+            fileName=inFileName,
+            caches=cacheFileNames,
+            files=allRootFiles,
+            central=central,
+            filter_valid=False,
+        )
+    for unc_source, unc_scale in stored:
+        print(f"Processing events for {unc_source} {unc_scale}")
+        isCentral = unc_source == central
+        fullTreeName = tree_name(unc_source, unc_scale)
+        if variations.compute and not Utilities.HasTree(inFileName, fullTreeName):
+            raise RuntimeError(
+                f"Source {unc_source} is neither stored in {inFileName} nor listed in "
+                "kinematic_variations.compute."
             )
-            df_orig, df, tree, cacheTrees = Utilities.CreateDataFrame(
-                treeName=fullTreeName,
-                fileName=inFileName,
-                caches=cacheFileNames,
-                files=allRootFiles,
-                centralTree=centralTree,
-                centralCaches=centralCaches,
-                central=central,
-                filter_valid=True,
+        df_orig, df, tree, cacheTrees = Utilities.CreateDataFrame(
+            treeName=fullTreeName,
+            fileName=inFileName,
+            caches=cacheFileNames,
+            files=allRootFiles,
+            centralTree=centralTree,
+            centralCaches=centralCaches,
+            central=central,
+            filter_valid=True,
+        )
+        if isCentral:
+            centralTree = tree
+            centralCaches = cacheTrees
+            foreign_count = Utilities.book_era_check(df, setup.global_params["era"])
+        ROOT.RDF.Experimental.AddProgressBar(df_orig)
+        df = apply_event_selection(df)
+        if computed:
+            df = interface.apply(
+                df,
+                unc_source,
+                unc_scale,
+                computed=False,
+                corrections=corrections,
+                setup=setup,
+                isData=isData,
             )
-            if isCentral:
-                centralTree = tree
-                centralCaches = cacheTrees
-                foreign_count = Utilities.book_era_check(df, setup.global_params["era"])
-            ROOT.RDF.Experimental.AddProgressBar(df_orig)
+        book(df, unc_source, unc_scale)
 
-            if range is not None:
-                df = df.Range(range)
-            if evtIds and len(evtIds) > 0:
-                df = df.Filter(
-                    f"static const std::set<ULong64_t> evts = {{ {evtIds} }}; return evts.count(event) > 0;"
-                )
-
-            getDfw_kwargs = {}
-            signature = inspect.signature(histTupleDef.GetDfw)
-            if "stage" in signature.parameters:
-                getDfw_kwargs["stage"] = stage
-            dfw = histTupleDef.GetDfw(
-                df, setup, dataset_name, corrections=corrections, **getDfw_kwargs
+    # Variations computed here: one event loop, one branch per variation, from the central tree
+    # with the caches of every variation attached.
+    if computed:
+        variation_files = {}
+        df_orig, base, _, _ = Utilities.CreateDataFrame(
+            treeName=treeName,
+            fileName=inFileName,
+            caches=cacheFileNames,
+            files=variation_files,
+            central=central,
+            filter_valid=True,
+            variationCaches={v: tree_name(*v) for v in computed},
+        )
+        if foreign_count is None:
+            foreign_count = Utilities.book_era_check(base, setup.global_params["era"])
+        ROOT.RDF.Experimental.AddProgressBar(df_orig)
+        base = apply_event_selection(base)
+        if hasattr(interface, "input_columns"):
+            Variations.check_input_columns(
+                base,
+                interface.input_columns(
+                    corrections=corrections, setup=setup, isData=isData
+                ),
+                inFileName,
             )
-            dfw.corrections = corrections
-            for var in fullres_variables:
-                dfw.colToSave.append(var)
-
-            selection_tags = setup.global_params.get("histTuple_selectors", [])
-            selection_flags = []
-            for tag_name in selection_tags:
-                if not tag_name in setup.global_params:
-                    raise RuntimeError(f"HistTuple Selector {tag_name} doesn't exist!")
-                tags = setup.global_params[tag_name]
-                tag_flags = tags if isinstance(tags, list) else list(tags.keys())
-                if len(tag_flags) > 0:
-                    tag_flags_str = "(" + " || ".join(tag_flags) + ")"
-                    selection_flags.append(tag_flags_str)
-            if len(selection_flags) > 0:
-                selection_str = " && ".join(selection_flags)
-                dfw.df = dfw.df.Filter(selection_str, "events of interest")
-
-            iter_descs = [
-                {"source": unc_source, "scale": unc_scale, "weight": "weight_Central"}
-            ]
-            if isCentral:
-                for unc_source_norm in norm_uncertainties:
-                    for unc_scale_norm in getScales(unc_source_norm):
-                        iter_descs.append(
-                            {
-                                "source": unc_source_norm,
-                                "scale": unc_scale_norm,
-                                "weight": f"weight_{unc_source_norm}_{unc_scale_norm}",
-                            }
-                        )
-            for desc in iter_descs:
-                print(f"Defining the final weight for {desc['source']} {desc['scale']}")
-                histTupleDef.DefineWeightForHistograms(
-                    dfw=dfw,
-                    isData=isData,
-                    uncName=desc["source"],
-                    uncScale=desc["scale"],
-                    unc_cfg_dict=unc_cfg_dict,
-                    hist_cfg_dict=hist_cfg_dict,
-                    global_params=setup.global_params,
-                    final_weight_name=desc["weight"],
-                    df_is_central=isCentral,
-                    corrections=corrections,
-                )
-                dfw.colToSave.append(desc["weight"])
-
-            print("Defining binned columns")
-            for var in flatten_vars:
-                dfw.df = dfw.df.Define(f"{var}_bin", f"get_{var}_bin({var})")
-                dfw.colToSave.append(f"{var}_bin")
-
-            varToSave = Utilities.ListToVector(list(set(dfw.colToSave)))
-            tmp_fileName = os.path.join(workingDir, f"{fullTreeName}.root")
-            tmp_fileNames.append(tmp_fileName)
-            print("Creating snapshot")
-            snaps.append(
-                dfw.df.Snapshot(fullTreeName, tmp_fileName, varToSave, snapshotOptions)
+        if hasattr(interface, "prepare"):
+            base = interface.prepare(
+                base, corrections=corrections, setup=setup, isData=isData
             )
+        for unc_source, unc_scale in computed:
+            print(f"Computing events for {unc_source} {unc_scale}")
+            df = Utilities.ExposeVariationCaches(
+                base, list(cacheFileNames), unc_source, unc_scale
+            )
+            df = interface.apply(
+                df,
+                unc_source,
+                unc_scale,
+                computed=True,
+                corrections=corrections,
+                setup=setup,
+                isData=isData,
+            )
+            book(df, unc_source, unc_scale)
 
     if snapshotOptions.fLazy == True:
         ROOT.RDF.RunGraphs(snaps)
@@ -243,6 +355,7 @@ if __name__ == "__main__":
     parser.add_argument("--evtIds", type=str, default=None)
     parser.add_argument("--LAWrunVersion", required=True, type=str)
     parser.add_argument("--user-custom", type=str, default=None)
+    parser.add_argument("--nThreads", type=int, default=1)
 
     args = parser.parse_args()
     startTime = time.time()
@@ -322,6 +435,7 @@ if __name__ == "__main__":
         histTupleDef=histTupleDef,
         isData=isData,
         workingDir=os.path.dirname(args.outFile),
+        nThreads=args.nThreads,
     )
     hadd_parallel(args.outFile, tmp_fileNames)
     if os.path.exists(args.outFile) and len(tmp_fileNames) != 0:

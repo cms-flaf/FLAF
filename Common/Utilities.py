@@ -232,7 +232,20 @@ def CreateDataFrame(
     specialColumns=["FullEventId"],
     valid_column="valid",
     filter_valid=True,
+    cacheTreeName=None,
+    variationCaches=None,
 ):
+    """A dataframe of tree `treeName` of `fileName` with the caches attached as friends and
+    their columns under their plain names. Every cache tree must have as many rows as the tree.
+
+    cacheTreeName: the tree of the cache files to attach (default: treeName). A variation
+    computed from the central tree reads `Events`, and the caches made for that variation.
+    variationCaches: {(source, scale): cache tree name} of the variations computed in one event
+    loop from this tree. Each one's caches are attached under VariationCacheAlias(cache,
+    source, scale), and no cache gets plain names (a tree attached twice keeps one alias only);
+    ExposeVariationCaches gives them their plain names in the branch of the dataframe that
+    describes the variation.
+    """
 
     def GetFile(file_name):
         if file_name not in files:
@@ -252,11 +265,31 @@ def CreateDataFrame(
         return tree
 
     tree = GetTree(treeName, fileName)
+
+    def AttachCache(cacheTreeName, cacheFileName, alias):
+        cacheTree = GetTree(cacheTreeName, cacheFileName)
+        if cacheTree.GetEntries() != tree.GetEntries():
+            raise RuntimeError(
+                f"Cache {cacheFileName}:{cacheTreeName} has {cacheTree.GetEntries()} rows, "
+                f"{fileName}:{treeName} has {tree.GetEntries()}: a cache is matched to its "
+                "anaTuple by row number."
+            )
+        tree.AddFriend(cacheTree, alias)
+        return cacheTree
+
     cacheTrees = {}
-    for cacheName, cacheFileName in caches.items():
-        cacheTree = GetTree(treeName, cacheFileName)
-        tree.AddFriend(cacheTree, cacheName)
-        cacheTrees[cacheName] = cacheTree
+    if variationCaches is None:
+        for cacheName, cacheFileName in caches.items():
+            cacheTrees[cacheName] = AttachCache(
+                cacheTreeName or treeName, cacheFileName, cacheName
+            )
+    for (source, scale), variationCacheTree in (variationCaches or {}).items():
+        for cacheName, cacheFileName in caches.items():
+            AttachCache(
+                variationCacheTree,
+                cacheFileName,
+                VariationCacheAlias(cacheName, source, scale),
+            )
     if centralTree is not None:
         # Friend a clean instance of the central tree, read through its own TFile handle. The
         # centralTree object passed in carries the central caches as friends under their plain
@@ -293,7 +326,9 @@ def CreateDataFrame(
                 f"Invalid column name: {column}. Unable to parse origin and name."
             )
         if origin is not None and (
-            origin == central or origin.endswith(f"__{central}")
+            origin == central
+            or origin.endswith(f"__{central}")
+            or VARIATION_CACHE_MARK in origin
         ):
             continue
         name_split = full_name.split("__")
@@ -336,6 +371,31 @@ def CreateDataFrame(
     if filter_valid:
         df = df.Filter(valid_column)
     return df_orig, df, tree, cacheTrees
+
+
+VARIATION_CACHE_MARK = "__var__"
+
+
+def VariationCacheAlias(cacheName, source, scale):
+    return f"{cacheName}{VARIATION_CACHE_MARK}{source}__{scale}"
+
+
+def ExposeVariationCaches(df, cacheNames, source, scale):
+    """The cache columns of one variation (attached by CreateDataFrame's variationCaches) under
+    their plain names."""
+    columns = [str(c) for c in df.GetColumnNames()]
+    for cacheName in cacheNames:
+        prefix = VariationCacheAlias(cacheName, source, scale) + "."
+        names = [c for c in columns if c.startswith(prefix)]
+        if not names:
+            raise RuntimeError(f"No columns of cache {cacheName} for {source} {scale}.")
+        for column in names:
+            name = column[len(prefix) :]
+            if df.HasColumn(name):
+                df = df.Redefine(name, column)
+            else:
+                df = df.Define(name, column)
+    return df
 
 
 def GetValues(collection):

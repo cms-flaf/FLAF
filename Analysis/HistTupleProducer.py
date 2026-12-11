@@ -319,6 +319,11 @@ def createHistTuple(
                 setup=setup,
                 isData=isData,
             )
+            badMET_flag_runs = setup.global_params.get("badMET_flag_runs", [])
+            if isData and badMET_flag_runs and "MET_flags" in setup.global_params:
+                # Waived at production for a Central computed here (anaTupleProducer).
+                df = Baseline.applyBadMETfilter(df, badMET_flag_runs, isData)
+                df = df.Filter("Flag_ecalBadCalibFilter", "bad-MET filter")
             book(df, unc_source, unc_scale)
 
     if snapshotOptions.fLazy == True:

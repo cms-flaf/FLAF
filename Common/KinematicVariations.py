@@ -207,6 +207,9 @@ def input_columns(*, corrections, setup, isData):
         else:
             columns.update(f"{obj}_{v}" for v in ["pt", "eta", "phi", "mass"])
     columns.add("Muon_bsConstrainedPt")
+    if isData and setup.global_params.get("badMET_flag_runs"):
+        # Baseline.applyBadMETfilter, run downstream on a computed Central.
+        columns.update(["run", "Jet_neEmEF", "Jet_chEmEF", "Flag_ecalBadCalibFilter"])
     # CreateRecoP4 derives Electron_superclusterEta from Electron_deltaEtaSC where it is missing.
     if "Electron_superclusterEta" in columns:
         columns.discard("Electron_superclusterEta")

@@ -379,6 +379,9 @@ def createAnatuple(
         ]
         df, syst_dict = corrections.applyScaleUncertainties(df, ana_reco_objects)
 
+    kinematic_variations = KinematicVariations.KinematicVariations(
+        setup.global_params, setup.weights_config
+    )
     trigger_object_columns = []
     trigger_objects_cfg = anaTupleParam(setup.global_params, "trigger_objects")
     if trigger_objects_cfg is not None:
@@ -439,12 +442,18 @@ def createAnatuple(
         )
         # https://twiki.cern.ch/twiki/bin/view/CMS/MissingETOptionalFilters#Analysis_Recommendations_for_any
         if "MET_flags" in setup.global_params:
-            dfw.Apply(
-                Baseline.applyMETFlags,
-                setup.global_params["MET_flags"],
-                setup.global_params.get("badMET_flag_runs", []),
-                isData,
-            )
+            MET_flags = setup.global_params["MET_flags"]
+            badMET_flag_runs = setup.global_params.get("badMET_flag_runs", [])
+            if (
+                isData
+                and badMET_flag_runs
+                and kinematic_variations.is_computed(central)
+            ):
+                # The bad-MET filter reads the corrected jets and MET: it runs downstream on the
+                # computed Central (Baseline.applyBadMETfilter). Here its runs pass.
+                MET_flags = Baseline.waiveBadMETflag(MET_flags, badMET_flag_runs)
+                badMET_flag_runs = []
+            dfw.Apply(Baseline.applyMETFlags, MET_flags, badMET_flag_runs, isData)
 
         anaTupleDef.addAllVariables(
             dfw,

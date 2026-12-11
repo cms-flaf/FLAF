@@ -12,6 +12,8 @@ configuration must give each output tree the x of its variation and the cache of
 - everything computed.
 A job that mixes computed and stored variations refuses a file without the variation_config
 record, and one whose record differs from its own corrections.
+For data with a computed Central, the bad-MET filter waived at production is applied here: in its
+runs the recomputed flag replaces NanoAOD's, elsewhere NanoAOD's flag cuts.
 
 Needs ROOT and Corrections: run inside an analysis environment (source env.sh).
 """
@@ -43,6 +45,7 @@ from FLAF.Common.Setup import ERA_IDS
 ROOT.gROOT.SetBatch(True)
 ROOT.gROOT.ProcessLine(f".include {flaf_repo}")
 ROOT.gInterpreter.Declare('#include "include/Utilities.h"')
+ROOT.gInterpreter.Declare('#include "include/AnalysisTools.h"')
 
 ERA = "Run3_2022EE"
 N = 20
@@ -223,6 +226,115 @@ class CreateHistTuple(unittest.TestCase):
         record = {"kinematic_corrections": {"JEC": {"options": {}}}}
         with self.assertRaisesRegex(RuntimeError, "JEC is applied at production only"):
             self.run_histtuple(["JES"], record=record)
+
+
+BAD_MET_RUNS = [100, 199]
+# (run, NanoAOD Flag_ecalBadCalibFilter) per event; the recomputed flag passes every event here.
+DATA_EVENTS = [
+    (50, True),
+    (50, False),
+    (150, True),
+    (150, False),
+    (250, False),
+    (250, True),
+]
+DATA_INTERFACE = """
+def apply(df, source, scale, *, computed, corrections, setup, isData):
+    if not computed:
+        return df
+    df = df.Define("PuppiMET_p4", "LorentzVectorM(20., 0., 0., 0.)")
+    return df.Define("Jet_p4", "ROOT::VecOps::RVec<LorentzVectorM>()")
+"""
+
+
+class BadMETFilter(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        with open(os.path.join(self.tmp.name, "interface.py"), "w") as f:
+            f.write(DATA_INTERFACE)
+        self.env = mock.patch.dict(os.environ, {"ANALYSIS_PATH": self.tmp.name})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def test_waived_flag(self):
+        import FLAF.Common.BaselineSelection as Baseline
+
+        self.assertEqual(
+            Baseline.waiveBadMETflag(
+                ["Flag_goodVertices", "Flag_ecalBadCalibFilter"], [1, 2]
+            ),
+            [
+                "Flag_goodVertices",
+                "((run >= 1 && run <= 2) || Flag_ecalBadCalibFilter)",
+            ],
+        )
+
+    def test_computed_central_of_data(self):
+        anatuple = os.path.join(self.tmp.name, "anaTuple.root")
+        runs = "{" + ", ".join(str(r) for r, _ in DATA_EVENTS) + "}"
+        flags = "{" + ", ".join("true" if f else "false" for _, f in DATA_EVENTS) + "}"
+        df = ROOT.RDataFrame(len(DATA_EVENTS))
+        df = df.Define("FullEventId", "static_cast<ULong64_t>(rdfentry_)")
+        df = df.Define("valid", "true")
+        df = df.Define("period", f"static_cast<int>({ERA_IDS[ERA]})")
+        df = df.Define("event", "static_cast<ULong64_t>(rdfentry_)")
+        df = df.Define("x", "static_cast<float>(rdfentry_)")
+        df = df.Define(
+            "run", f"static_cast<UInt_t>(std::vector<int>{runs}.at(rdfentry_))"
+        )
+        df = df.Define(
+            "Flag_ecalBadCalibFilter", f"std::vector<int>{flags}.at(rdfentry_) != 0"
+        )
+        df = df.Define("Jet_neEmEF", "ROOT::RVecF()")
+        df = df.Define("Jet_chEmEF", "ROOT::RVecF()")
+        df.Snapshot(
+            "Events",
+            anatuple,
+            [
+                "FullEventId",
+                "valid",
+                "period",
+                "event",
+                "x",
+                "run",
+                "Flag_ecalBadCalibFilter",
+                "Jet_neEmEF",
+                "Jet_chEmEF",
+            ],
+        )
+        setup = make_setup(["Central"])
+        setup.global_params["compute_unc_variations"] = False
+        setup.global_params["MET_flags"] = ["Flag_ecalBadCalibFilter"]
+        setup.global_params["badMET_flag_runs"] = BAD_MET_RUNS
+        setup.global_params["kinematic_variations"].pop("compute")
+        setup.global_params["kinematic_variations"]["compute"] = ["Central"]
+        definition = histtuple_def()
+        definition.GetDfw = lambda df, *a, **k: Utilities.DataFrameWrapper(
+            df, ["FullEventId", "x"]
+        )
+        options = ROOT.RDF.RSnapshotOptions()
+        out_dir = os.path.join(self.tmp.name, "out")
+        os.makedirs(out_dir)
+        files = HistTupleProducer.createHistTuple(
+            setup=setup,
+            dataset_name="data",
+            inFileName=anatuple,
+            cacheFileNames={},
+            aggregatedCacheNames={},
+            snapshotOptions=options,
+            range=None,
+            evtIds=None,
+            histTupleDef=definition,
+            isData=True,
+            workingDir=out_dir,
+        )
+        with uproot.open(files[0]) as f:
+            kept = sorted(f["Events"]["FullEventId"].array(library="np").tolist())
+        # Out of the runs NanoAOD's flag cuts (events 1, 4); in them the recomputed one passes.
+        self.assertEqual(kept, [0, 2, 3, 5])
 
 
 if __name__ == "__main__":

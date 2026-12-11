@@ -85,6 +85,20 @@ def applyMETFlags(df, MET_flags, badMET_flag_runs, isData):
     return df.Filter(MET_flags_string, "MET filters")
 
 
+def waiveBadMETflag(MET_flags, badMET_flag_runs):
+    """MET_flags with Flag_ecalBadCalibFilter passing in the runs where applyBadMETfilter
+    replaces it."""
+    first, last = badMET_flag_runs
+    return [
+        (
+            f"((run >= {first} && run <= {last}) || {flag})"
+            if flag == "Flag_ecalBadCalibFilter"
+            else flag
+        )
+        for flag in MET_flags
+    ]
+
+
 def applyBadMETfilter(df, badMET_flag_runs, isData):
     if not isData:
         return df

@@ -94,7 +94,7 @@ stage, and passes it to the analysis hooks as the **required keyword** `correcti
 
 - `anaTupleProducer.py` constructs `Corrections(...)` itself (stage `AnaTuple`, with the
   dataset's processors and trigger class) and passes it to `addAllVariables(..., *, corrections)`
-  in `anaTupleDef`;
+  in `anaTuple.definition`;
 - `HistTupleProducer.py` and `AnalysisCacheProducer.py` build it with
   `Utilities.CreateCorrections(setup, dataset_name, stage, aggregated_caches=None)` and pass it to
   `GetDfw(df, setup, dataset_name, *, corrections[, stage])` and

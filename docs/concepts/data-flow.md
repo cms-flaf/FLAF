@@ -46,10 +46,10 @@ flowchart TD
 | Stage (task) | Consumes | Produces |
 |---|---|---|
 | **InputFileTask** | The era's dataset list. | One JSON **file list** per dataset (one branch per dataset). The files come from a directory listing of the dataset's storage — the HLepRare skims on the era's `fs_nanoAOD`, or a dataset's own `fs_nanoAOD` — or, for a NanoAOD version given by DAS name, from **Rucio**. Runs locally and cheaply; everything else keys off it. |
-| **AnaTupleCostProbeTask** | One input file per dataset. | A per-event cost measurement that decides how `AnaTupleFileTask` branches are packed into jobs. Optional (`anaTuple_scheduling.probe_enabled`). |
-| **AnaTupleFileTask** | One NanoAOD file (one branch per file). | One per-file **anaTuple** plus a JSON report: a slimmed/skimmed ntuple with the objects, weights and flags the analysis needs. Runs `AnaProd/anaTupleProducer.py` in the FLAF environment, or inside CMSSW when the analysis sets `use_cmssw_env_AnaTupleProduction: true` (HH→bb̄ττ does). |
+| **AnaTupleCostProbeTask** | One input file per dataset. | A per-event cost measurement that decides how `AnaTupleFileTask` branches are packed into jobs. Optional (`anaTuple.scheduling.probe_enabled`). |
+| **AnaTupleFileTask** | One NanoAOD file (one branch per file). | One per-file **anaTuple** plus a JSON report: a slimmed/skimmed ntuple with the objects, weights and flags the analysis needs. Runs `AnaProd/anaTupleProducer.py` in the FLAF environment, or inside CMSSW when the analysis sets `anaTuple.use_cmssw_env: true` (HH→bb̄ττ does). |
 | **AnaTupleFileListBuilderTask** | The reports of all per-file anaTuples of a dataset. | The **merge plan**: which per-file anaTuples go into which merged file. One branch per MC dataset and a single branch `data` for all data datasets. `AnaTupleFileListTask` copies the plan to the local `data/` area. |
-| **AnaTupleMergeTask** | The per-file anaTuples of one plan item. | Merged anaTuples of about `nEventsPerFile` events each (`anaTuple_<N>.root`), so a dataset usually has several. All data datasets become one sample, `data`, with duplicate events removed. MC normalisation happens here (`weight_base`, plus `weight_base_cmb` in the 2024+ shared-MC eras). |
+| **AnaTupleMergeTask** | The per-file anaTuples of one plan item. | Merged anaTuples of about `anaTuple.events_per_file` events each (`anaTuple_<N>.root`), so a dataset usually has several. All data datasets become one sample, `data`, with duplicate events removed. MC normalisation happens here (`weight_base`, plus `weight_base_cmb` in the 2024+ shared-MC eras). |
 | **AnalysisCacheTask** | One merged anaTuple file (+ the caches of the producers it depends on). | The output of one **payload producer** (e.g. a DNN score) for every event of that file. Only when needed — see [below](#payload-producers-and-the-analysis-cache). |
 | **HistTupleProducerTask** | One merged anaTuple file + its analysis caches. | One **histTuple**: the analysis variables defined by the analysis's `histTupleDef`, the final event weights and the binned columns the histogram step reads. Payload-producer columns are read in from the caches. |
 | **HistFromNtupleProducerTask** | A chunk of the histTuples of one dataset. | **Histograms** of every active variable for that chunk. Branches over (dataset, file chunk), `--n-files-per-job` files each. Up/Down variations only when `compute_unc_histograms` is true. |
@@ -72,7 +72,7 @@ The merge is where one production turns into a dataset-level sample:
 - **Merge plan.** `AnaTupleFileListBuilderTask` reads the reports of all per-file anaTuples,
   skips files marked invalid (an empty or corrupted NanoAOD file gives an empty anaTuple with an
   invalid report) and, for MC, the fewest events' worth of files needed so that no luminosity
-  block appears in two files, and groups the rest into outputs of about `nEventsPerFile` events (per process group in `global.yaml`; FLAF's
+  block appears in two files, and groups the rest into outputs of about `anaTuple.events_per_file` events (per process group in `global.yaml`; FLAF's
   default is 1 000 000 for data and 100 000 otherwise). Each plan item is one
   `AnaTupleMergeTask` branch.
 - **Data.** All data datasets of the era are merged together into the sample `data` (outputs
@@ -83,7 +83,7 @@ The merge is where one production turns into a dataset-level sample:
   files). For a process whose processor declares `dependency_level: {AnaTupleMerge: process}`
   — as most stitchers in the analyses' `processes.yaml` do — the reports of all of the process's datasets are combined
   instead; see [MC stitching](stitching.md).
-- **Dropping columns.** Regular expressions in `anaTupleMerge_drop_columns` remove columns that
+- **Dropping columns.** Regular expressions in `anaTuple.merge_drop_columns` remove columns that
   are needed as merge inputs but not afterwards.
 
 ## Payload producers and the analysis cache
@@ -130,11 +130,16 @@ A per-file or merged anaTuple has one tree per variation: `Events` for the centr
   `Central` and rebuild `<name>` from it; a column the shifted tree does not store at all is taken
   from `Central` as it is.
 - Columns that no shift can change (generator weights, LHE and generator truth, pileup truth, event
-  numbers) can be listed in the analysis `global.yaml` as `anaTuple_shift_invariant_columns`. They
+  numbers) can be listed in the analysis `global.yaml` as `anaTuple.shift_invariant_columns`. They
   are then stored in the central tree only, and the placeholder rows get their real values from the
   variation that selected the event, so a shifted tree reads them — and the merged `weight_base`
   built from them — from `Central` for every event it selected. See
   [`AnaTupleFileTask`](../reference/tasks.md#anatuplefiletask).
+- When [`kinematic_variations`](../configuration/kinematic-variations.md) is set, the central tree's
+  file also holds the record `variation_config` (a `TNamed` with a JSON title), and only the stored
+  sources have trees; the others are computed by the analysis stages. With
+  [`anaTuple.trigger_objects`](../configuration/anatuple.md#trigger-objects) the central tree holds
+  the `TrigObj<Type>_*` columns.
 
 ## Where the outputs live
 

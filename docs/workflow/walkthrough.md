@@ -70,17 +70,17 @@ It always runs locally and is fast and cheap. If a from-scratch run unexpectedly
 ## Stage 1 — Produce and merge analysis ntuples (anaTuples)
 
 `AnaTupleFileTask` runs the producer (`AnaProd/anaTupleProducer.py`, driven by the analysis's
-`anaTupleDef`) over each NanoAOD file — **one branch per file** — applying the object selections
+`anaTuple.definition`) over each NanoAOD file — **one branch per file** — applying the object selections
 and [corrections](../concepts/architecture.md#common-vs-analysis-specific) (a `Corrections` object is built per dataset, era and stage) and writing a slimmed
 **anaTuple** plus a JSON report. It runs in the FLAF environment, or inside CMSSW when the analysis
-sets `use_cmssw_env_AnaTupleProduction: true` (HH→bb̄ττ does). Before the first production jobs,
+sets `anaTuple.use_cmssw_env: true` (HH→bb̄ττ does). Before the first production jobs,
 `AnaTupleCostProbeTask` times the producer on a few thousand events of one file per dataset so
 that branches can be
 [packed into jobs by cost](htcondor.md#how-branches-become-jobs) (unless
-`anaTuple_scheduling.probe_enabled` is `false`).
+`anaTuple.scheduling.probe_enabled` is `false`).
 
 `AnaTupleFileListBuilderTask` then reads the reports and writes a **merge plan** per dataset, and
-`AnaTupleMergeTask` merges the per-file pieces following it into files of about `nEventsPerFile`
+`AnaTupleMergeTask` merges the per-file pieces following it into files of about `anaTuple.events_per_file`
 events (`anaTuple_<N>.root`, one branch per merged file), so a dataset usually ends up with
 several. All data datasets of the era are merged into one sample, `data`. See
 [How the anaTuples are merged](../concepts/data-flow.md#how-the-anatuples-are-merged).

@@ -11,7 +11,7 @@ Framework and CMS-computing vocabulary, in plain terms. For the quick on-ramp ve
 **AnaProd**
 : The part of FLAF (`AnaProd/`) that produces anaTuples from NanoAOD, including
   `anaTupleProducer.py` (run in the FLAF environment, or inside CMSSW when the analysis sets
-  `use_cmssw_env_AnaTupleProduction`, as HH→bb̄ττ does).
+  `anaTuple.use_cmssw_env`, as HH→bb̄ττ does).
 
 **Branch**
 : One independent work unit of a workflow task. What it represents depends on the task — an input

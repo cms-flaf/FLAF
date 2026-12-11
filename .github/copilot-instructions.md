@@ -305,8 +305,8 @@ Each of these has caused a production incident. They are ordered by how much dam
     `EraDependentValueError` and `BranchSelectionError` must not subclass `AttributeError`, which
     `getattr(task, name, default)` and `hasattr` would swallow. A setting a run reads once for all its
     eras goes through `common(getter, what)`, which raises when the eras disagree (`fs_default`,
-    `fs_StatInference`, `crab`, `runTokenServer`, `anaTuple_scheduling`,
-    `use_cmssw_env_AnaTupleProduction`, a producer's `n_cpus`/`max_runtime`/`crab_memory`/`save_as`/
+    `fs_StatInference`, `crab`, `runTokenServer`, `anaTuple.scheduling`,
+    `anaTuple.use_cmssw_env`, a producer's `n_cpus`/`max_runtime`/`crab_memory`/`save_as`/
     `cmssw_env`); a new run-wide reader without it silently takes one era's value.
   - **A stage's requirements live in `stage_workflow_requires()`; `workflow_requires()` is the
     dispatcher** that, over several eras, prunes each era that is complete (its consumed
@@ -373,7 +373,7 @@ Each of these has caused a production incident. They are ordered by how much dam
 - Every tree of an anaTuple has one row per event selected in any variation, aligned by row.
   `valid == false` rows of the central tree are placeholders for events selected only by a shift.
   Shifted trees store `<name>__delta`; readers attach the central tree as the friend `Central`.
-- Columns in `anaTuple_shift_invariant_columns` are stored in the central tree only, and the fuse
+- Columns in `anaTuple.shift_invariant_columns` are stored in the central tree only, and the fuse
   step fills them into the placeholder rows after checking bit-identity across every variation that
   selects the event. Skipping a column without filling the placeholders would give events selected
   only by a shift the placeholder's zeros, so both halves must stay together. `MergeAnaTuples`
@@ -381,6 +381,23 @@ Each of these has caused a production incident. They are ordered by how much dam
   file. A column that a shifted tree takes from `Central` answers `HasColumn` but is not listed by
   `GetColumnNames()`, and `Define` of that name fails: check existence with `HasColumn`.
 - Listing a whole collection as shift-invariant also drops its counter from the shifted trees.
+
+### anaTuple section, kinematic variations, trigger objects (`Common/Setup.py`, `Common/KinematicVariations.py`, `Common/TriggerObjects.py`)
+
+- Production parameters are read through `anaTupleParam(global_params, name)`: from the `anaTuple:`
+  section of `global.yaml` if the analysis has one, otherwise from the old top-level name
+  (`ANATUPLE_PARAMS`). A top-level production key next to the section raises; a new production key
+  is added to `ANATUPLE_PARAMS`, not read from `global_params` directly.
+- With `kinematic_variations` set, the producer writes only the stored sources and the central output
+  carries the `variation_config` record (TNamed, JSON title). The fuse step keeps it, the merge copies
+  it to every output and refuses inputs that disagree or have it only in part. A job that mixes
+  computed and stored variations checks the record against its own `Corrections.kinematicRecord()`.
+- `HistTupleProducer` computes the variations in one event loop with implicit MT (`--nThreads`, off
+  with `--nEvents`); `AnalysisCacheProducer` runs one dataframe per variation. Caches attached to a
+  tree must have its row count.
+- `config/trigger_object_bits.yaml` is keyed by object type and `nano_version`; one bit name is one
+  CMSSW selection in every version (`test/test_trigger_objects.py`), and a changed selection needs a new
+  name. The input's `TrigObj_filterBits` descriptions must equal the table's.
 
 ### Process-level state
 
@@ -628,7 +645,7 @@ config loading (`Common/Setup.py`, `config/`) is therefore not checked, and is w
 
 ## Repository facts
 
-Verified 2026-10-25; re-check before relying on any of it.
+Verified 2026-12-11; re-check before relying on any of it.
 
 | | |
 |---|---|

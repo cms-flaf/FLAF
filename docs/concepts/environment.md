@@ -14,7 +14,7 @@ defaults `FLAF_PATH` to its `FLAF/` submodule, then hands off to `FLAF/env.sh`, 
    command with tab-completion.
 2. **Provides CMSSW** — installs/uses `CMSSW_16_0_6` (compiler `gcc13`) under `soft/`. Most of
    the pipeline runs in `flaf_env`; CMSSW is used only where the configuration asks for it:
-   AnaTuple production when `use_cmssw_env_AnaTupleProduction: true` (set by HH_bbtautau only —
+   AnaTuple production when `anaTuple.use_cmssw_env: true` (set by HH_bbtautau only —
    HH_bbWW and H_mumu produce their anaTuples in `flaf_env`), and payload producers that set
    `cmssw_env: True` (HH_bbWW's HME producers), and the CMSSW steps of the StatInference chain
    (`PreprocessShapesTask`, `CreateDatacardsTask`, `ResonantLimitsTask`), which switch into it themselves.

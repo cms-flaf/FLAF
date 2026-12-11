@@ -278,7 +278,7 @@ each era's value:
 
 - `fs_default` and `fs_StatInference` (the latter only where it is read, by the `StatInference` tasks);
 - `crab` (the whole block) and `runTokenServer`;
-- `anaTuple_scheduling` and `use_cmssw_env_AnaTupleProduction`;
+- `anaTuple.scheduling` and `anaTuple.use_cmssw_env`;
 - of each entry of `payload_producers`: `n_cpus`, `max_runtime`, `crab_memory`, `save_as` and
   `cmssw_env`.
 

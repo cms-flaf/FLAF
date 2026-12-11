@@ -94,6 +94,8 @@ nav:
       - user_custom.yaml: configuration/user-custom.md
       - Datasets: configuration/datasets.md
       - Processes & models: configuration/processes-and-models.md
+      - The anaTuple section: configuration/anatuple.md
+      - Kinematic variations: configuration/kinematic-variations.md
   - Task reference: reference/tasks.md
   - CI / CD:
       - GitHub Actions: ci/github-actions.md

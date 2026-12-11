@@ -175,6 +175,12 @@ def SelectRecoP4(df, syst_name="nano", nano_version="v12", met_type="PuppiMET"):
         if f"{obj}_pt" not in df.GetColumnNames():
             raise RuntimeError(f"{obj}_pt not in col names")
         df = df.Define(f"{obj}_p4", f"{obj}_p4_{syst_name}")
+    # The soft-drop mass of the AK8 jets is the mass of their soft-drop subjets, so it moves with the jet
+    # energy scale and resolution. Corrections (jet.py) defines it per variation when the subjets are
+    # available; a variation without it keeps FatJet_msoftdrop.
+    msoftdrop = f"FatJet_msoftdrop_{syst_name}"
+    if msoftdrop in df.GetColumnNames():
+        df = df.Redefine("FatJet_msoftdrop", msoftdrop)
     return df
 
 

@@ -15,6 +15,7 @@ import FLAF.Common.BaselineSelection as Baseline
 import FLAF.Common.Utilities as Utilities
 import FLAF.Common.ReportTools as ReportTools
 import FLAF.Common.triggerSel as Triggers
+import FLAF.Common.TriggerObjects as TriggerObjects
 from FLAF.Common.Setup import Setup, anaTupleParam
 from FLAF.Common.shared_mc import shared_mc_in_era_expr, shared_mc_split
 from FLAF.AnaProd.CostModel import chunk_bounds, scaled_bounds
@@ -368,6 +369,19 @@ def createAnatuple(
             setup.global_params["nano_version"]
         ]
         df, syst_dict = corrections.applyScaleUncertainties(df, ana_reco_objects)
+
+    trigger_object_columns = []
+    trigger_objects_cfg = anaTupleParam(setup.global_params, "trigger_objects")
+    if trigger_objects_cfg is not None:
+        filter_bits = tree.GetBranch("TrigObj_filterBits")
+        if not filter_bits:
+            raise RuntimeError(f"{inFileName} has no TrigObj_filterBits branch.")
+        df, trigger_object_columns = TriggerObjects.define_trigger_objects(
+            df,
+            filter_bits.GetTitle(),
+            trigger_objects_cfg,
+            setup.global_params["nano_version"],
+        )
     df_empty = df
 
     outfile_prefix = inFile.split("/")[-1]
@@ -377,9 +391,15 @@ def createAnatuple(
     treeName = "Events"
     report["tree_name"] = treeName
     report["full_event_id_column"] = fullEventIdColumn
-    report["shift_invariant_columns"] = anaTupleParam(
-        setup.global_params, "shift_invariant_columns", []
+    report["shift_invariant_columns"] = list(
+        anaTupleParam(setup.global_params, "shift_invariant_columns", [])
     )
+    if trigger_objects_cfg is not None:
+        # The same trigger objects in every variation: stored once, in the central tree.
+        types, _ = TriggerObjects.trigger_object_config(trigger_objects_cfg)
+        report["shift_invariant_columns"].append(
+            TriggerObjects.shift_invariant_pattern(types)
+        )
     outfilesNames = [outFileName]
     handles_to_run.append(
         df.Snapshot(treeName, outFileName, [fullEventIdColumn], snapshotOptions)
@@ -396,7 +416,11 @@ def createAnatuple(
         suffix = "" if is_central else f"_{syst_name}"
         if len(suffix) and not store_noncentral:
             continue
-        columns_to_save = anaTupleDef.getDefaultColumnsToSave(isData) + gen_columns
+        columns_to_save = (
+            anaTupleDef.getDefaultColumnsToSave(isData)
+            + gen_columns
+            + trigger_object_columns
+        )
         dfw = Utilities.DataFrameWrapper(df_empty, columns_to_save)
         dfw.Apply(
             Baseline.SelectRecoP4,

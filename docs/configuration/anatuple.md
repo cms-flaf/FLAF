@@ -6,7 +6,7 @@ The parameters of the anaTuple production are grouped in the `anaTuple:` section
 ```yaml
 anaTuple:
   definition: AnaProd/anaTupleDef.py
-  events_per_file: { data: 1000000, TT: 200000 }
+  events_per_file: { data: 1000000, backgrounds: 200000, signals: 100000 }
   use_cmssw_env: false
   scheduling: { probe_enabled: true }
   merge_drop_columns: ["^tmp_"]

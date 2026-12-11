@@ -164,7 +164,7 @@ class CreateHistTuple(unittest.TestCase):
         self.env.stop()
         self.tmp.cleanup()
 
-    def run_histtuple(self, compute, record={"kinematic_corrections": {}}):
+    def run_histtuple(self, compute, record={"kinematic_corrections": {}}, nThreads=1):
         anatuple, cache = write_inputs(self.tmp.name, record)
         options = ROOT.RDF.RSnapshotOptions()
         options.fMode = "RECREATE"
@@ -182,6 +182,7 @@ class CreateHistTuple(unittest.TestCase):
             histTupleDef=histtuple_def(),
             isData=False,
             workingDir=out_dir,
+            nThreads=nThreads,
         )
         result = {}
         for file_name in files:
@@ -208,6 +209,13 @@ class CreateHistTuple(unittest.TestCase):
 
     def test_without_block(self):
         self.check_outputs(self.run_histtuple(None))
+
+    def test_jes_computed_multithreaded(self):
+        try:
+            self.check_outputs(self.run_histtuple(["JES"], nThreads=2))
+            self.assertTrue(ROOT.IsImplicitMTEnabled())
+        finally:
+            ROOT.DisableImplicitMT()
 
     def test_jes_computed(self):
         self.check_outputs(self.run_histtuple(["JES"]))
@@ -272,7 +280,7 @@ class BadMETFilter(unittest.TestCase):
             ],
         )
 
-    def test_computed_central_of_data(self):
+    def write_data_anatuple(self, record=None):
         anatuple = os.path.join(self.tmp.name, "anaTuple.root")
         runs = "{" + ", ".join(str(r) for r, _ in DATA_EVENTS) + "}"
         flags = "{" + ", ".join("true" if f else "false" for _, f in DATA_EVENTS) + "}"
@@ -290,41 +298,33 @@ class BadMETFilter(unittest.TestCase):
         )
         df = df.Define("Jet_neEmEF", "ROOT::RVecF()")
         df = df.Define("Jet_chEmEF", "ROOT::RVecF()")
-        df.Snapshot(
-            "Events",
-            anatuple,
-            [
-                "FullEventId",
-                "valid",
-                "period",
-                "event",
-                "x",
-                "run",
-                "Flag_ecalBadCalibFilter",
-                "Jet_neEmEF",
-                "Jet_chEmEF",
-            ],
-        )
-        setup = make_setup(["Central"])
+        columns = ["FullEventId", "valid", "period", "event", "x", "run"]
+        columns += ["Flag_ecalBadCalibFilter", "Jet_neEmEF", "Jet_chEmEF"]
+        df.Snapshot("Events", anatuple, columns)
+        if record is not None:
+            f = ROOT.TFile.Open(anatuple, "UPDATE")
+            f.WriteTObject(ROOT.TNamed(RECORD_NAME, record_json(record)), RECORD_NAME)
+            f.Close()
+        return anatuple
+
+    def run_data(self, anatuple, compute):
+        setup = make_setup(compute)
         setup.global_params["compute_unc_variations"] = False
         setup.global_params["MET_flags"] = ["Flag_ecalBadCalibFilter"]
         setup.global_params["badMET_flag_runs"] = BAD_MET_RUNS
-        setup.global_params["kinematic_variations"].pop("compute")
-        setup.global_params["kinematic_variations"]["compute"] = ["Central"]
         definition = histtuple_def()
         definition.GetDfw = lambda df, *a, **k: Utilities.DataFrameWrapper(
             df, ["FullEventId", "x"]
         )
-        options = ROOT.RDF.RSnapshotOptions()
         out_dir = os.path.join(self.tmp.name, "out")
-        os.makedirs(out_dir)
+        os.makedirs(out_dir, exist_ok=True)
         files = HistTupleProducer.createHistTuple(
             setup=setup,
             dataset_name="data",
             inFileName=anatuple,
             cacheFileNames={},
             aggregatedCacheNames={},
-            snapshotOptions=options,
+            snapshotOptions=ROOT.RDF.RSnapshotOptions(),
             range=None,
             evtIds=None,
             histTupleDef=definition,
@@ -332,9 +332,23 @@ class BadMETFilter(unittest.TestCase):
             workingDir=out_dir,
         )
         with uproot.open(files[0]) as f:
-            kept = sorted(f["Events"]["FullEventId"].array(library="np").tolist())
+            return sorted(f["Events"]["FullEventId"].array(library="np").tolist())
+
+    def test_computed_central_of_data(self):
+        kept = self.run_data(self.write_data_anatuple(), ["Central"])
         # Out of the runs NanoAOD's flag cuts (events 1, 4); in them the recomputed one passes.
         self.assertEqual(kept, [0, 2, 3, 5])
+
+    def test_waived_file_with_central_from_file_raises(self):
+        record = {"kinematic_corrections": {}, "bad_met_filter_waived": BAD_MET_RUNS}
+        anatuple = self.write_data_anatuple(record)
+        with self.assertRaisesRegex(RuntimeError, "bad-MET"):
+            self.run_data(anatuple, [])
+
+    def test_file_without_waiver_with_central_from_file(self):
+        record = {"kinematic_corrections": {}, "bad_met_filter_waived": None}
+        kept = self.run_data(self.write_data_anatuple(record), [])
+        self.assertEqual(kept, list(range(len(DATA_EVENTS))))
 
 
 if __name__ == "__main__":

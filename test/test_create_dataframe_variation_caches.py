@@ -59,7 +59,9 @@ class VariationCaches(unittest.TestCase):
                 "score", f"static_cast<float>(rdfentry_ * 10 + {k})"
             )
             df = df.Define("score_arr", f"ROOT::RVecF(rdfentry_ % 3, {k}.f)")
-            snapshot(df, tree, cls.cache, ["score", "score_arr"], n > 0)
+            # A cache carries its own FullEventId; the anaTuple's must stay.
+            df = df.Define("FullEventId", "static_cast<ULong64_t>(rdfentry_ + 1000)")
+            snapshot(df, tree, cls.cache, ["FullEventId", "score", "score_arr"], n > 0)
         df = ROOT.RDataFrame(N - 1).Define("score", "1.f")
         snapshot(df, "Events", cls.short_cache, ["score"], False)
 
@@ -71,7 +73,7 @@ class VariationCaches(unittest.TestCase):
         df = df.Define(
             "bad",
             f"score != static_cast<float>(rdfentry_ * 10 + {k}) || Any(score_arr != {k}.f)"
-            " || score_arr.size() != rdfentry_ % 3",
+            " || score_arr.size() != rdfentry_ % 3 || FullEventId != rdfentry_",
         )
         return df.Sum("bad")
 

@@ -176,6 +176,8 @@ def mergeAnaTuples(
     compression_level=9,
 ):
 
+    # Before the event loops: the inputs of one merge must come from one production.
+    variation_record = checkVariationRecords(input_roots)
     snapshot_options = ROOT.RDF.RSnapshotOptions()
     snapshot_options.fOverwriteIfExists = False
     snapshot_options.fLazy = False
@@ -325,13 +327,13 @@ def mergeAnaTuples(
         copyHistograms=True,
         appendIfExists=True,
     )
-    copyVariationRecord(input_roots, root_outputs)
+    writeVariationRecord(variation_record, root_outputs)
 
 
-def copyVariationRecord(input_roots, root_outputs):
-    """The variation_config record of the inputs, which must be the same in all of them, into
-    every output. Inputs without it (anaTuples made before it existed) give outputs without it.
-    The payload paths may differ: every job of a production has its own ANALYSIS_PATH.
+def checkVariationRecords(input_roots):
+    """The variation_config record of the inputs, which must be the same in all of them; None
+    for inputs without it (anaTuples made before it existed). The payload paths may differ:
+    every job of a production has its own ANALYSIS_PATH.
     """
     records = {file_name: read_record(file_name) for file_name in input_roots}
     reference = records[input_roots[0]]
@@ -347,13 +349,17 @@ def copyVariationRecord(input_roots, root_outputs):
             f"The {RECORD_NAME} record of {differing} differs from the one of "
             f"{input_roots[0]}: the inputs of one merge come from different productions."
         )
-    if reference is None:
+    return reference
+
+
+def writeVariationRecord(record, root_outputs):
+    if record is None:
         return
     for output in root_outputs:
         output_file = ROOT.TFile.Open(output, "UPDATE")
         try:
             output_file.WriteTObject(
-                ROOT.TNamed(RECORD_NAME, record_json(reference)),
+                ROOT.TNamed(RECORD_NAME, record_json(record)),
                 RECORD_NAME,
                 "Overwrite",
             )

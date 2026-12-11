@@ -394,6 +394,19 @@ An analysis with an `anaTuple:` section keeps all production parameters in it. M
 (`anaTupleDef` to `anaTuple.definition`, and so on) into the section. The loader also stops on
 `Unknown anaTuple parameters` (a misspelled key) and on a section that is not a mapping.
 
+### `… was produced for a Central computed downstream: its data bad-MET filter (runs …) was left to that computation`
+The data anaTuple was produced with Central in `kinematic_variations.compute`, so its bad-MET filter
+was not applied at production; the job now reads Central from the file and would never apply it. List
+Central in `kinematic_variations.compute` again, or produce new anaTuples.
+
+### `Central is computed downstream (kinematic_variations.compute), but the corrections … read reconstructed objects and are applied at AnaTuple`
+With Central computed downstream, production selects no objects. Remove `AnaTuple` from the stages of
+the listed corrections and apply them at `AnalysisCache` and `HistTuple`.
+
+### `… was produced with met_type …, the configuration here gives …`
+The MET definition changed since production, so stored and computed variations would carry different
+MET. Restore `met_type` or produce new anaTuples.
+
 ### `Source … is neither stored in … nor listed in kinematic_variations.compute`
 The file has no tree for the source and the job does not compute it. Add the source to
 `kinematic_variations.compute`, or produce the anaTuples with it stored (`store: all`, or a

@@ -160,12 +160,6 @@ def createAnalysisCache(
 
     stage = "AnalysisCache"
     variations = Variations.KinematicVariations(setup.global_params, unc_cfg_dict)
-    corrections = Utilities.CreateCorrections(
-        setup,
-        dataset_name,
-        stage=stage,
-        apply_kinematic_corrections=bool(variations.compute),
-    )
     scale_uncertainties = set()
     if setup.global_params["compute_unc_variations"]:
         scale_uncertainties.update(unc_cfg_dict["shape"].keys())
@@ -177,6 +171,12 @@ def createAnalysisCache(
     ]
     computed = [v for v in all_variations if variations.is_computed(v[0])]
     stored = [v for v in all_variations if not variations.is_computed(v[0])]
+    corrections = Utilities.CreateCorrections(
+        setup,
+        dataset_name,
+        stage=stage,
+        apply_kinematic_corrections=bool(computed),
+    )
     interface = None
     if computed:
         interface = variations.interface_module()

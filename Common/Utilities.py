@@ -380,9 +380,12 @@ def VariationCacheAlias(cacheName, source, scale):
     return f"{cacheName}{VARIATION_CACHE_MARK}{source}__{scale}"
 
 
-def ExposeVariationCaches(df, cacheNames, source, scale):
+def ExposeVariationCaches(
+    df, cacheNames, source, scale, specialColumns=["FullEventId"], valid_column="valid"
+):
     """The cache columns of one variation (attached by CreateDataFrame's variationCaches) under
-    their plain names."""
+    their plain names; the special columns stay the anaTuple's, as in CreateDataFrame.
+    """
     columns = [str(c) for c in df.GetColumnNames()]
     for cacheName in cacheNames:
         prefix = VariationCacheAlias(cacheName, source, scale) + "."
@@ -391,6 +394,8 @@ def ExposeVariationCaches(df, cacheNames, source, scale):
             raise RuntimeError(f"No columns of cache {cacheName} for {source} {scale}.")
         for column in names:
             name = column[len(prefix) :]
+            if name in specialColumns or name == valid_column:
+                continue
             if df.HasColumn(name):
                 df = df.Redefine(name, column)
             else:

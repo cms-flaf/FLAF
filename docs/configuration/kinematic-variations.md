@@ -26,11 +26,19 @@ Without the block nothing is computed downstream and every variation is stored.
 written. For a data file whose Central is computed downstream, the bad-MET filter
 (`badMET_flag_runs`) cannot run at production, since it reads the corrected jets and MET: the
 production lets those runs pass, and `HistTupleProducer` applies the filter on the computed Central.
+The record (below) notes the waiver, and a later job that reads such a data file with Central from the
+file stops, since nothing would apply the filter.
+
+When Central is computed downstream, nothing selects objects at production: a correction that reads
+them (lepton, trigger, b-tag or fat-jet scale factors, `bosonicRecoil`) must not be applied at
+`AnaTuple`, and the producer stops if one is.
 
 When the block is set, the central output carries the record `variation_config`: a `TNamed` with a
-JSON title holding the kinematic corrections of the production (Corrections `kinematicRecord()`) and
-the stored variations. The fuse step keeps it, and `AnaTupleMergeTask` copies it into every output.
-The merge stops if the inputs disagree or only some of them have the record. It is readable from PyROOT:
+JSON title holding the kinematic corrections of the production (Corrections `kinematicRecord()`,
+with the `met_type`), the stored variations and the waived bad-MET runs. The fuse step keeps it, and
+`AnaTupleMergeTask` copies it into every output. The merge stops, before merging any tree, if the
+inputs disagree apart from the payload paths (each job has its own directory) or only some of them
+have the record. It is readable from PyROOT:
 `ROOT.TFile.Open("anaTuple_0.root").Get("variation_config").GetTitle()`.
 
 ## Downstream stages
@@ -74,6 +82,8 @@ python3 FLAF/run_tools/check_variation_closure.py --era Run3_2022EE --dataset TT
 ```
 
 The report is `closure.json` in the work directory; the exit code is 1 beyond the tolerances. Stored
-shifts keep an 8-bit mantissa, so values agree within about 0.4 % of the shift.
+shifts keep an 8-bit mantissa, so values agree within about 0.4 % of the shift. Both runs read the
+same caches (`--cacheFiles`), so columns that come from a cache are not checked: produce the caches of
+each mode to cover them.
 
 Errors of this feature are listed in [Troubleshooting](../troubleshooting.md#kinematic-variations).

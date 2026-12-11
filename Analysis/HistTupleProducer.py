@@ -82,16 +82,26 @@ def createHistTuple(
     hist_cfg_dict = setup.hists
     stage = "HistTuple"
     variations = Variations.KinematicVariations(setup.global_params, unc_cfg_dict)
+    isData = dataset_name == "data"
+    scale_uncertainties = set()
+    if setup.global_params["compute_unc_variations"]:
+        scale_uncertainties.update(unc_cfg_dict["shape"].keys())
+    all_variations = [
+        (unc_source, unc_scale)
+        for unc_source in [central] + list(scale_uncertainties)
+        for unc_scale in getScales(unc_source)
+    ]
+    computed = [v for v in all_variations if variations.is_computed(v[0])]
+    stored = [v for v in all_variations if not variations.is_computed(v[0])]
     corrections = Utilities.CreateCorrections(
         setup,
         dataset_name,
         stage=stage,
         aggregated_caches=aggregatedCacheNames,
-        apply_kinematic_corrections=bool(variations.compute),
+        apply_kinematic_corrections=bool(computed),
     )
     histTupleDef.Initialize()
     histTupleDef.analysis_setup(setup)
-    isData = dataset_name == "data"
 
     # the flavour's variables plus those the booking plugin needs for its cuts (required_columns)
     binned_variables = HistBooking.histtuple_binned_vars(setup)
@@ -101,9 +111,6 @@ def createHistTuple(
     if setup.global_params["compute_rel_weights"]:
         norm_uncertainties.update(unc_cfg_dict["norm"].keys())
     print("Norm uncertainties to consider:", norm_uncertainties)
-    scale_uncertainties = set()
-    if setup.global_params["compute_unc_variations"]:
-        scale_uncertainties.update(unc_cfg_dict["shape"].keys())
     print("Scale uncertainties to consider:", scale_uncertainties)
 
     print("Defining binnings for variables")
@@ -112,13 +119,14 @@ def createHistTuple(
     for var in flatten_vars:
         DefineBinnedColumn(hist_cfg_dict, var)
 
-    all_variations = [
-        (unc_source, unc_scale)
-        for unc_source in [central] + list(scale_uncertainties)
-        for unc_scale in getScales(unc_source)
-    ]
-    computed = [v for v in all_variations if variations.is_computed(v[0])]
-    stored = [v for v in all_variations if not variations.is_computed(v[0])]
+    if isData and not variations.is_computed(central):
+        record = Variations.read_record(inFileName)
+        if record is not None and record.get("bad_met_filter_waived"):
+            raise RuntimeError(
+                f"{inFileName} was produced for a Central computed downstream: its data bad-MET "
+                f"filter (runs {record['bad_met_filter_waived']}) was left to that computation. "
+                "List Central in kinematic_variations.compute, or produce new anaTuples."
+            )
     interface = None
     if computed:
         Variations.check_object_dependent_corrections(setup.global_params, stage)

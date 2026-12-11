@@ -147,7 +147,19 @@ def check_record(file_record, own_record, file_name):
             "Compute every consumed source and Central downstream, or produce new anaTuples."
         )
     produced = file_record["kinematic_corrections"]
-    for name in sorted(set(produced) | set(own_record)):
+    # MET is recorded with any kinematic correction: checked last, a missing correction is
+    # reported by its own name.
+    names = sorted(set(produced) | set(own_record), key=lambda n: (n == "MET", n))
+    for name in names:
+        if name == "MET" and name in produced and name in own_record:
+            produced_met = produced["MET"]["options"]["met_type"]
+            own_met = own_record["MET"]["options"]["met_type"]
+            if produced_met != own_met:
+                raise RuntimeError(
+                    f"{file_name} was produced with met_type {produced_met}, the configuration "
+                    f"here gives {own_met}: produce new anaTuples."
+                )
+            continue
         if name not in own_record or name not in produced:
             where = "at production only" if name in produced else "here only"
             raise RuntimeError(
@@ -196,18 +208,23 @@ def apply(df, source, scale, *, computed, corrections, setup, isData):
 
 
 def input_columns(*, corrections, setup, isData):
+    return standard_input_columns(corrections, setup.global_params, isData)
+
+
+def standard_input_columns(corrections, global_params, isData):
+    """The columns the standard interface reads: the inputs of the kinematic corrections of
+    `corrections`, the four-momenta of FLAF's object collections, and the inputs of the data
+    bad-MET filter. "a|b" is satisfied by either."""
     import FLAF.Common.BaselineSelection as Baseline
 
     columns = set(corrections.kinematicInputBranches())
-    for obj in Baseline.ana_reco_object_collections[
-        setup.global_params["nano_version"]
-    ]:
+    for obj in Baseline.ana_reco_object_collections[global_params["nano_version"]]:
         if "MET" in obj:
             columns.update([f"{obj}_pt", f"{obj}_phi"])
         else:
             columns.update(f"{obj}_{v}" for v in ["pt", "eta", "phi", "mass"])
     columns.add("Muon_bsConstrainedPt")
-    if isData and setup.global_params.get("badMET_flag_runs"):
+    if isData and global_params.get("badMET_flag_runs"):
         # Baseline.applyBadMETfilter, run downstream on a computed Central.
         columns.update(["run", "Jet_neEmEF", "Jet_chEmEF", "Flag_ecalBadCalibFilter"])
     # CreateRecoP4 derives Electron_superclusterEta from Electron_deltaEtaSC where it is missing.

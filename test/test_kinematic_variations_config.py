@@ -6,6 +6,8 @@ import os
 import sys
 import unittest
 
+import pytest
+
 flaf_repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 flaf_parent = os.path.dirname(flaf_repo)
 if flaf_parent not in sys.path:
@@ -75,6 +77,34 @@ class Errors(unittest.TestCase):
     def test_not_a_mapping(self):
         with self.assertRaisesRegex(RuntimeError, "mapping"):
             make(["JER"])
+
+
+@pytest.mark.needs_root
+class Record(unittest.TestCase):
+    def check(self, produced, own):
+        from FLAF.Common.KinematicVariations import check_record
+
+        check_record({"kinematic_corrections": produced}, own, "anaTuple.root")
+
+    def met(self, met_type):
+        return {"MET": {"options": {"met_type": met_type}}}
+
+    def test_met_type_differs(self):
+        jec = {"JEC": {"options": {}}}
+        with self.assertRaisesRegex(RuntimeError, "met_type PFMET.*gives PuppiMET"):
+            self.check({**jec, **self.met("PFMET")}, {**jec, **self.met("PuppiMET")})
+
+    def test_missing_correction_is_named(self):
+        # MET comes after eleES in code-point order, but it is checked last.
+        produced = {"eleES": {"options": {}}, **self.met("PuppiMET")}
+        with self.assertRaisesRegex(
+            RuntimeError, "eleES is applied at production only"
+        ):
+            self.check(produced, {})
+
+    def test_same(self):
+        record = {"JEC": {"options": {}}, **self.met("PuppiMET")}
+        self.check(record, record)
 
 
 if __name__ == "__main__":

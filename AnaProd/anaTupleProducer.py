@@ -340,6 +340,14 @@ def createAnatuple(
             lumiFile_path = os.path.join(os.environ["ANALYSIS_PATH"], lumiFile_path)
         lumiFilter = LumiFilter(lumiFile_path)
         df = lumiFilter.filter(df)
+    if (
+        anaTupleParam(setup.global_params, "selection") is not None
+        and "applyTriggerFilter" in dataset_cfg
+    ):
+        raise RuntimeError(
+            f"Dataset {dataset_name} sets applyTriggerFilter, which anaTuple.selection replaces:"
+            " give the dataset its own rule in anaTuple.selection.apply instead."
+        )
     applyTriggerFilter = dataset_cfg.get("applyTriggerFilter", True)
     df = df.Define("period", f"static_cast<int>(Period::{era})")
     df = df.Define(

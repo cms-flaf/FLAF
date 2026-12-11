@@ -175,7 +175,14 @@ class Prune(unittest.TestCase):
             "GenPart_statusFlags",
             "ROOT::RVec<unsigned short>{0, 0, 0, 0, 8192, 0, 8192}",
         )
-        columns = ["GenPart_pdgId", "GenPart_genPartIdxMother", "GenPart_pt"]
+        # Electron 0 points to the muon (kept), electron 1 to the gluon (dropped), electron 2 to nothing.
+        df = df.Define("Electron_genPartIdx", "ROOT::RVec<short>{4, 5, -1}")
+        columns = [
+            "GenPart_pdgId",
+            "GenPart_genPartIdxMother",
+            "GenPart_pt",
+            "Electron_genPartIdx",
+        ]
         df = prune(
             df,
             ["drop *", "++keep abs(GenPart_pdgId) == 13", "keep GenPart_isLastCopy"],
@@ -185,6 +192,23 @@ class Prune(unittest.TestCase):
         self.assertEqual(list(values["GenPart_pdgId"][0]), [2212, 6, 5, 13, 22])
         self.assertEqual(list(values["GenPart_genPartIdxMother"][0]), [-1, 0, 1, 2, 3])
         self.assertEqual(list(values["GenPart_pt"][0]), [0.0, 1.0, 3.0, 4.0, 6.0])
+        self.assertEqual(list(values["Electron_genPartIdx"][0]), [3, -1, -1])
+
+    def test_affected_columns(self):
+        from FLAF.Common.GenParticlePruning import affected_columns
+
+        self.assertEqual(
+            affected_columns(
+                [
+                    "GenPart_pt",
+                    "Electron_genPartIdx",
+                    "Electron_pt",
+                    "Jet_genJetIdx",
+                    "GenVisTau_genPartIdxMother",
+                ]
+            ),
+            ["GenPart_pt", "Electron_genPartIdx", "GenVisTau_genPartIdxMother"],
+        )
 
 
 if __name__ == "__main__":

@@ -94,4 +94,20 @@ namespace gen_pruning {
         }
         return result;
     }
+    // An index into the full GenPart collection (of a reconstructed object, a mother) mapped to the
+    // pruned one: the position of the particle, or -1 if it was dropped.
+    template <typename I>
+    ROOT::RVec<I> RemapIndices(const ROOT::RVec<I>& indices, const ROOT::RVec<int>& kept_indices, size_t n_gen) {
+        std::vector<int> new_index(n_gen, -1);
+        for (size_t k = 0; k < kept_indices.size(); ++k)
+            new_index[kept_indices[k]] = static_cast<int>(k);
+        ROOT::RVec<I> result(indices.size());
+        for (size_t i = 0; i < indices.size(); ++i) {
+            const int idx = static_cast<int>(indices[i]);
+            if (idx >= static_cast<int>(n_gen))
+                throw std::runtime_error("gen_pruning::RemapIndices: an index beyond GenPart");
+            result[i] = static_cast<I>(idx >= 0 ? new_index[idx] : -1);
+        }
+        return result;
+    }
 }  // namespace gen_pruning

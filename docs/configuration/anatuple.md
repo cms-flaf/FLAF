@@ -146,10 +146,14 @@ anaTuple:
 A selection is `*` or a C++ expression on the GenPart columns, evaluated for all particles at once; the
 bits of `GenPart_statusFlags` are available as boolean columns (`GenPart_isPrompt`,
 `GenPart_isHardProcess`, `GenPart_fromHardProcess`, `GenPart_isFirstCopy`, `GenPart_isLastCopy`, ...).
-The mother index of a kept particle points to its nearest kept ancestor. Only the stored columns are
-pruned: everything the production computes from GenPart sees the full collection.
+The mother index of a kept particle points to its nearest kept ancestor. A stored index into GenPart of
+another collection (`Electron_genPartIdx`, `Muon_genPartIdx`, ...) points to the same particle in the
+pruned collection, or is -1 if that particle was dropped. Only the stored columns are pruned:
+everything the production computes from GenPart sees the full collection.
 
-The rules above keep what FLAF's generator leptons (`GenLepton::fromNanoAOD`) read: each prompt
-charged lepton, its direct mothers and all its descendants. In a 2022 TT sample they reproduce the
-generator leptons of the full collection exactly, with 8.7 instead of 51 particles per event.
+Code that reads the stored GenPart downstream must give the same result on the pruned collection as on
+the full one. A rule set that keeps every tau descendant, each charged lepton with its mother, and the
+first copy (with its mother) and last copy (with its decay products) of tops, W, Z, H and X reproduces
+FLAF's generator leptons, the TT decay identification and the HH→bbWW signal chain exactly in 2022
+TT and signal samples, with 25 instead of 51 particles per event (HH_bbWW `config/global.yaml`).
 

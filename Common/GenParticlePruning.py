@@ -19,7 +19,9 @@ order (the rules of CMSSW's GenParticlePruner):
 A selection is "*" or a C++ expression on the GenPart columns, evaluated for all particles at once
 (RVec), e.g. `abs(GenPart_pdgId) == 5 && GenPart_fromHardProcess`. The bits of
 GenPart_statusFlags are available as boolean columns GenPart_<flag> (STATUS_FLAGS). The mother
-index of a kept particle points to its nearest kept ancestor. The pruning applies to the stored
+index of a kept particle points to its nearest kept ancestor. A stored index into GenPart of another
+collection (`<X>_genPartIdx`, `<X>_genPartIdxMother`, e.g. Electron_genPartIdx) points to the same
+particle in the pruned collection, or is -1 if that particle is dropped. The pruning applies to the stored
 columns only: everything the production computes from GenPart sees the full collection.
 """
 
@@ -73,8 +75,22 @@ def parse_rules(rules):
     return parsed
 
 
+def is_index_column(column):
+    """A column of another collection that indexes GenPart."""
+    return not column.startswith("GenPart_") and re.search(
+        r"_genPartIdx(Mother)?$", column
+    )
+
+
+def affected_columns(columns):
+    """The columns prune() changes: GenPart's own, and the indices into GenPart."""
+    return [c for c in columns if c.startswith("GenPart_") or is_index_column(c)]
+
+
 def prune(df, rules, columns):
-    """df with the GenPart `columns` reduced to the particles the rules keep."""
+    """df with the GenPart `columns` reduced to the particles the rules keep, and the index
+    `columns` of other collections (is_index_column) pointing into the reduced collection.
+    """
     import ROOT
 
     parsed = parse_rules(rules)
@@ -106,10 +122,19 @@ def prune(df, rules, columns):
         f" std::vector<ROOT::RVec<bool>>{{{', '.join(selections)}}},"
         f" std::vector<int>{{{keep}}}, std::vector<int>{{{extend}}})",
     )
+    # Taken before any GenPart column is replaced below.
+    n_gen = f"{PREFIX}_n_gen"
+    df = df.Define(n_gen, "GenPart_pdgId.size()")
     for column in columns:
         if column == "GenPart_genPartIdxMother":
             expression = f"gen_pruning::RemapMothers(GenPart_genPartIdxMother, {kept})"
-        else:
+        elif column.startswith("GenPart_"):
             expression = f"ROOT::VecOps::Take({column}, {kept})"
+        elif is_index_column(column):
+            expression = f"gen_pruning::RemapIndices({column}, {kept}, {n_gen})"
+        else:
+            raise RuntimeError(
+                f"{column} is neither a GenPart column nor an index into it."
+            )
         df = df.Redefine(column, expression)
     return df

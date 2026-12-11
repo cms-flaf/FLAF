@@ -511,7 +511,7 @@ def createAnatuple(
             dfw.df = GenParticlePruning.prune(
                 dfw.df,
                 gen_particle_rules,
-                [c for c in dfw.colToSave if c.startswith("GenPart_")],
+                GenParticlePruning.affected_columns(dfw.colToSave),
             )
         varToSave = Utilities.ListToVector(dfw.colToSave)
         outfile_prefix = inFile.split("/")[-1]

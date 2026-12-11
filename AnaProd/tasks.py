@@ -26,6 +26,7 @@ from FLAF.run_tools.law_customizations import (
     CrabWorkflow,
     copy_param,
 )
+from FLAF.Common.Setup import anaTupleParam
 from FLAF.Common.Utilities import getCustomisationSplit, ServiceThread
 from .AnaTupleFileList import CreateMergePlan
 from .CostModel import CostModel, entry_key, merged_params
@@ -198,10 +199,8 @@ class AnaTupleProducerMixin:
 
     def use_cmssw_env(self):
         return self.common(
-            lambda setup: setup.global_params.get(
-                "use_cmssw_env_AnaTupleProduction", False
-            ),
-            "use_cmssw_env_AnaTupleProduction",
+            lambda setup: anaTupleParam(setup.global_params, "use_cmssw_env", False),
+            "use_cmssw_env (anaTuple)",
         )
 
     def producer_settings(self):
@@ -226,13 +225,21 @@ class AnaTupleProducerMixin:
         return channels, store_noncentral, compute_unc_variations
 
     def cost_params(self):
-        """Scheduling parameters from `anaTuple_scheduling` in the global config."""
+        """Scheduling parameters (`anaTuple.scheduling` or `anaTuple_scheduling`)."""
         return merged_params(
             self.common(
-                lambda setup: setup.global_params.get("anaTuple_scheduling"),
-                "anaTuple_scheduling",
+                lambda setup: anaTupleParam(setup.global_params, "scheduling"),
+                "scheduling (anaTuple)",
             )
         )
+
+    def anaTuple_definition(self):
+        definition = anaTupleParam(self.global_params, "definition")
+        if definition is None:
+            raise RuntimeError(
+                "The anaTuple definition module is not configured (anaTuple.definition or anaTupleDef)."
+            )
+        return definition
 
     def producer_env(self):
         if self.use_cmssw_env():
@@ -263,7 +270,7 @@ class AnaTupleProducerMixin:
             "--dataset",
             dataset_name,
             "--anaTupleDef",
-            os.path.join(self.ana_path(), self.global_params["anaTupleDef"]),
+            os.path.join(self.ana_path(), self.anaTuple_definition()),
             "--channels",
             channels,
             "--inFileName",
@@ -916,8 +923,8 @@ class AnaTupleFileListBuilderTask(
 
             job_home, remove_job_home = self.law_job_home()
 
-            nEventsPerFile = self.setup.global_params.get(
-                "nEventsPerFile", {"data": 1_000_000}
+            nEventsPerFile = anaTupleParam(
+                self.setup.global_params, "events_per_file", {"data": 1_000_000}
             )
             if isinstance(nEventsPerFile, dict):
                 nEventsPerFile = nEventsPerFile.get(process_group, 100_000)

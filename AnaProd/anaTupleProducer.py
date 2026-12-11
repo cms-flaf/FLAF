@@ -15,7 +15,7 @@ import FLAF.Common.BaselineSelection as Baseline
 import FLAF.Common.Utilities as Utilities
 import FLAF.Common.ReportTools as ReportTools
 import FLAF.Common.triggerSel as Triggers
-from FLAF.Common.Setup import Setup
+from FLAF.Common.Setup import Setup, anaTupleParam
 from FLAF.Common.shared_mc import shared_mc_in_era_expr, shared_mc_split
 from FLAF.AnaProd.CostModel import chunk_bounds, scaled_bounds
 from Corrections.Corrections import Corrections
@@ -377,8 +377,8 @@ def createAnatuple(
     treeName = "Events"
     report["tree_name"] = treeName
     report["full_event_id_column"] = fullEventIdColumn
-    report["shift_invariant_columns"] = setup.global_params.get(
-        "anaTuple_shift_invariant_columns", []
+    report["shift_invariant_columns"] = anaTupleParam(
+        setup.global_params, "shift_invariant_columns", []
     )
     outfilesNames = [outFileName]
     handles_to_run.append(

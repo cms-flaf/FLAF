@@ -11,7 +11,7 @@ if __name__ == "__main__":
     sys.path.append(os.environ["ANALYSIS_PATH"])
 
 
-from FLAF.Common.Setup import Setup
+from FLAF.Common.Setup import Setup, anaTupleParam
 from FLAF.Common.TupleHelpers import copyFileContent
 from Corrections.Corrections import Corrections
 from Corrections.CorrectionsCore import central, getSystName, getScales
@@ -246,7 +246,7 @@ def mergeAnaTuples(
     # `base` block is built from are read here and never again, so an analysis can ask for
     # them to be left out. Empty by default, so nothing changes for an analysis that does
     # not set it.
-    drop_column_patterns = setup.global_params.get("anaTupleMerge_drop_columns", [])
+    drop_column_patterns = anaTupleParam(setup.global_params, "merge_drop_columns", [])
 
     era = setup.global_params["era"]
     foreign_count = None

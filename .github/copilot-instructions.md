@@ -390,8 +390,15 @@ Each of these has caused a production incident. They are ordered by how much dam
   is added to `ANATUPLE_PARAMS`, not read from `global_params` directly.
 - With `kinematic_variations` set, the producer writes only the stored sources and the central output
   carries the `variation_config` record (TNamed, JSON title). The fuse step keeps it, the merge copies
-  it to every output and refuses inputs that disagree or have it only in part. A job that mixes
-  computed and stored variations checks the record against its own `Corrections.kinematicRecord()`.
+  it to every output and refuses inputs that disagree (apart from payload paths) or have it only in
+  part. A job that mixes computed and stored variations checks the record against its own
+  `Corrections.kinematicRecord()`, `met_type` included.
+- With Central computed downstream, data production lets the `badMET_flag_runs` pass and records them
+  (`bad_met_filter_waived`); HistTuple applies the filter on the computed Central, refuses a record
+  whose runs differ from its `badMET_flag_runs`, and refuses a waived file whose Central it reads from
+  the file. Any other reader of data anaTuples has to make the same check. Production also refuses a
+  correction of `Corrections.object_dependent_corrections` at `AnaTuple` then
+  (`check_production_corrections`).
 - `HistTupleProducer` computes the variations in one event loop with implicit MT (`--nThreads`, off
   with `--nEvents`); `AnalysisCacheProducer` runs one dataframe per variation. Caches attached to a
   tree must have its row count.

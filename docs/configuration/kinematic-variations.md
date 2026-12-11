@@ -26,12 +26,14 @@ Without the block nothing is computed downstream and every variation is stored.
 written. For a data file whose Central is computed downstream, the bad-MET filter
 (`badMET_flag_runs`) cannot run at production, since it reads the corrected jets and MET: the
 production lets those runs pass, and `HistTupleProducer` applies the filter on the computed Central.
-The record (below) notes the waiver, and a later job that reads such a data file with Central from the
-file stops, since nothing would apply the filter.
+The record (below) notes the waived runs. A later `HistTupleProducer` job stops if it reads such a data
+file with Central from the file (nothing would apply the filter), or if its `badMET_flag_runs` differ
+from the waived ones.
 
-When Central is computed downstream, nothing selects objects at production: a correction that reads
-them (lepton, trigger, b-tag or fat-jet scale factors, `bosonicRecoil`) must not be applied at
-`AnaTuple`, and the producer stops if one is.
+When Central is computed downstream, the analysis selects its objects downstream: a correction that
+reads them (`Corrections.object_dependent_corrections`: the lepton, tau, trigger, b-tag, pileup-jet-ID
+and fat-jet scale factors, the DY weights, `bosonicRecoil`) must not be applied at `AnaTuple`, and
+the producer stops if one is.
 
 When the block is set, the central output carries the record `variation_config`: a `TNamed` with a
 JSON title holding the kinematic corrections of the production (Corrections `kinematicRecord()`,

@@ -383,20 +383,9 @@ def createAnatuple(
         setup.global_params, setup.weights_config
     )
     bad_met_filter_waived = None
-    if kinematic_variations.is_computed(central):
-        # Nothing selects objects here; a weight that reads them belongs to the stages that
-        # compute Central.
-        object_weights = sorted(
-            name
-            for name in corrections.to_apply
-            if name in Corrections.object_dependent_corrections
-        )
-        if object_weights:
-            raise RuntimeError(
-                f"Central is computed downstream (kinematic_variations.compute), but the "
-                f"corrections {object_weights} read reconstructed objects and are applied at "
-                "AnaTuple: apply them at AnalysisCache and HistTuple instead."
-            )
+    KinematicVariations.check_production_corrections(
+        kinematic_variations, corrections.to_apply
+    )
     trigger_object_columns = []
     trigger_objects_cfg = anaTupleParam(setup.global_params, "trigger_objects")
     if trigger_objects_cfg is not None:

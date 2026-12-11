@@ -159,7 +159,7 @@ def main():
     parser.add_argument("--atol", type=float, default=1e-4)
     parser.add_argument("--max-event-fraction", type=float, default=1e-3)
     args = parser.parse_args()
-    # HistTupleProducer runs elsewhere and resolves a relative --user-custom under ANALYSIS_PATH.
+    # HistTupleProducer resolves a relative --user-custom under ANALYSIS_PATH.
     args.workDir = os.path.abspath(args.workDir)
     args.inFile = os.path.abspath(args.inFile)
     if args.user_custom:

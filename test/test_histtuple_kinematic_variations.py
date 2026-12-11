@@ -345,6 +345,17 @@ class BadMETFilter(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "bad-MET"):
             self.run_data(anatuple, [])
 
+    def test_waived_runs_differ_from_configuration(self):
+        record = {"kinematic_corrections": {}, "bad_met_filter_waived": [100, 150]}
+        anatuple = self.write_data_anatuple(record)
+        with self.assertRaisesRegex(RuntimeError, "bad-MET runs"):
+            self.run_data(anatuple, ["Central"])
+
+    def test_waived_runs_as_configured(self):
+        record = {"kinematic_corrections": {}, "bad_met_filter_waived": BAD_MET_RUNS}
+        kept = self.run_data(self.write_data_anatuple(record), ["Central"])
+        self.assertEqual(kept, [0, 2, 3, 5])
+
     def test_file_without_waiver_with_central_from_file(self):
         record = {"kinematic_corrections": {}, "bad_met_filter_waived": None}
         kept = self.run_data(self.write_data_anatuple(record), [])

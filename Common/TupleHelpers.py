@@ -206,7 +206,7 @@ def copyFileContent(
     # Trees are collected as a list of (file_path, internal_path) sources for TChain.
     histograms = {}  # out_path -> ROOT TH1
     # out_path -> title of a TNamed, from the first input that has it. Whether the records of the
-    # inputs agree is for the caller to check (MergeAnaTuples.copyVariationRecord).
+    # inputs agree is for the caller to check (MergeAnaTuples.checkVariationRecords).
     records = {}
     trees = {}  # out_path -> [(file_path, internal_path), ...]
     # out_path -> function giving the counter name of an array collection, when not n<collection>

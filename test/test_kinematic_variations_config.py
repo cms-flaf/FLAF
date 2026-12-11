@@ -102,6 +102,18 @@ class Record(unittest.TestCase):
         ):
             self.check(produced, {})
 
+    def test_object_corrections_at_production(self):
+        from FLAF.Common.KinematicVariations import check_production_corrections
+
+        computed_central = make({"compute": ["Central", "JER"]})
+        with self.assertRaisesRegex(RuntimeError, r"\['btag', 'mu'\]"):
+            check_production_corrections(
+                computed_central, ["lumi", "mu", "btag", "JEC"]
+            )
+        check_production_corrections(computed_central, ["lumi", "JEC", "pu"])
+        # Only shifts computed: production selects its objects on its own Central.
+        check_production_corrections(make({"compute": ["JER"]}), ["mu", "btag"])
+
     def test_same(self):
         record = {"JEC": {"options": {}}, **self.met("PuppiMET")}
         self.check(record, record)

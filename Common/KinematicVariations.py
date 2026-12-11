@@ -113,6 +113,27 @@ def read_record(file_name):
         root_file.Close()
 
 
+def check_production_corrections(variations, to_apply_names):
+    """Raise if Central is computed downstream and a correction that reads reconstructed objects is
+    applied at production: the analysis selects its objects on the computed Central, downstream.
+    """
+    from Corrections.Corrections import Corrections
+
+    if not variations.is_computed(CENTRAL):
+        return
+    at_production = sorted(
+        name
+        for name in to_apply_names
+        if name in Corrections.object_dependent_corrections
+    )
+    if at_production:
+        raise RuntimeError(
+            "Central is computed downstream (kinematic_variations.compute), but the corrections "
+            f"{at_production} read reconstructed objects and are applied at AnaTuple: apply "
+            "them at AnalysisCache and HistTuple instead."
+        )
+
+
 def check_object_dependent_corrections(global_params, stage):
     """Raise unless every correction that reads reconstructed objects (weights, the bosonic
     recoil) is applied at `stage`: on a variation computed downstream, nothing computed it at

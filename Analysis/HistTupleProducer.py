@@ -127,6 +127,21 @@ def createHistTuple(
                 f"filter (runs {record['bad_met_filter_waived']}) was left to that computation. "
                 "List Central in kinematic_variations.compute, or produce new anaTuples."
             )
+    if isData and variations.is_computed(central):
+        # The bad-MET runs production let pass must be the ones filtered here.
+        record = Variations.read_record(inFileName)
+        waived = record.get("bad_met_filter_waived") if record else None
+        configured = (
+            setup.global_params.get("badMET_flag_runs")
+            if "MET_flags" in setup.global_params
+            else None
+        )
+        if waived and list(waived) != list(configured or []):
+            raise RuntimeError(
+                f"{inFileName} was produced with the bad-MET runs {waived} left to this stage, "
+                f"the configuration here gives {configured}: restore badMET_flag_runs, or "
+                "produce new anaTuples."
+            )
     interface = None
     if computed:
         Variations.check_object_dependent_corrections(setup.global_params, stage)

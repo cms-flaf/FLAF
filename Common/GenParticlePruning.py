@@ -51,8 +51,8 @@ EXTEND = {("", ""): 0, ("+", ""): 1, ("++", ""): 2, ("", "+"): 3, ("", "++"): 4}
 RULE = re.compile(r"^\s*(\+{0,2})(keep|drop)(\+{0,2})\s+(.+?)\s*$")
 PREFIX = "__genPruning"
 # The tau match index points into GenPart, or into GenVisTau for a tau matched to a visible tau only,
-# with the same genPartFlav 5 in both cases (CMSSW PhysicsTools/NanoAOD/plugins/
-# CandMCMatchTableProducer.cc): it cannot follow the pruning.
+# with the same genPartFlav 5 in both cases (CMSSW_14_0_9 PhysicsTools/NanoAOD/plugins/
+# CandMCMatchTableProducer.cc:119-122, 188-189): it cannot follow the pruning.
 UNREMAPPABLE_INDEX_COLUMNS = ("Tau_genPartIdx", "boostedTau_genPartIdx")
 
 

@@ -213,11 +213,11 @@ class Prune(unittest.TestCase):
     def test_column_of_another_size_refused(self):
         df = self.gen_df().Define("GenPart_extra", "ROOT::RVecF{1.f, 2.f}")
         df = prune(df, ["keep *"], ["GenPart_pdgId", "GenPart_extra"])
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(Exception, "a GenPart column has another size"):
             df.AsNumpy(["GenPart_extra"])
 
     def test_descendant_cycle_refused(self):
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(Exception, "form a cycle"):
             cpp_kept([1, 0], [(True, 4, [0])])
 
     def test_affected_columns(self):

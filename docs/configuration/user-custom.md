@@ -62,13 +62,13 @@ default and fail with a `KeyError` when they are missing. For H→μμ also add
 | `hist_booking_module` | string | Optional, set in the analysis `config/global.yaml`: a module of the analysis whose `regions(setup)` (a list of names or a `{region: cut}` mapping) fill the entry `custom_regions` names and whose `booking(setup, keys, variables)` decides which variables HistFromNtupleProducer fills in which keys. See [Booking plugin](../reference/tasks.md#booking-plugin). |
 | `hist_from_ntuple_max_hists` | — | Retired: the histogram-count batching it set is gone. `HistFromNtupleProducerTask` refuses a configuration that still sets it; remove the key. |
 | `signal_tree_hists_ELReweighter` | map | Optional. Keeps the per-event rows behind the signal histograms as trees (`SignalTrees/`) in the outputs of `HistFromNtupleProducerTask` and `HistMergerTask`: `store_signal_trees` (bool), `vars_to_store` (variables whose files get them), `extra_vars_to_store` (histTuple columns to keep). Off when absent. The histTuple flavour must keep those columns. A top-level key here replaces the whole block of `global.yaml`. See [Signal trees](../reference/tasks.md#signal-trees). |
-| `anaTuple_shift_invariant_columns` | list | Set in the analysis `config/global.yaml`, not here. Regular expressions (`re.search`) of the anaTuple columns no systematic shift changes; they are stored in the central tree only. See [`AnaTupleFileTask`](../reference/tasks.md#anatuplefiletask). A list in a later config file replaces an earlier one. Default: empty. |
-| `anaTuple_scheduling` | map | Tunes how `AnaTupleFileTask` branches are composed into HTCondor jobs. Every key has a default; see below. The same in every era of a [run over several eras](#several-eras-in-one-run). |
+| `anaTuple.shift_invariant_columns` | list | Set in the analysis `config/global.yaml`, not here. Regular expressions (`re.search`) of the anaTuple columns no systematic shift changes; they are stored in the central tree only. See [`AnaTupleFileTask`](../reference/tasks.md#anatuplefiletask). A list in a later config file replaces an earlier one. Default: empty. |
+| `anaTuple.scheduling` | map | Tunes how `AnaTupleFileTask` branches are composed into HTCondor jobs. Every key has a default; see below. The same in every era of a [run over several eras](#several-eras-in-one-run). |
 | `crab` | map | Optional. CRAB backend settings: site lists, `parallel_jobs`, `refill_fraction`, `retry_release_minutes`, `poll_interval`, `min_runtime_min`, `auto_blacklist`, `watchdog`, `ignore_global_blacklist`. A `crab:` block here replaces the `global.yaml` one as a whole. `memory_mb_per_cpu` is retired and raises an error. The same in every era of a [run over several eras](#several-eras-in-one-run). See [Running on CRAB](../workflow/crab.md#config). |
 
 ### `anaTuple_scheduling`
 
-Optional. Controls the [cost-based job composition](../workflow/htcondor.md#how-branches-become-jobs)
+Optional. Set as `anaTuple.scheduling` in the `global.yaml` of an analysis with the [`anaTuple` section](anatuple.md), and as `anaTuple_scheduling` otherwise. Controls the [cost-based job composition](../workflow/htcondor.md#how-branches-become-jobs)
 of AnaTuple production. Sensible defaults apply when the block is absent.
 
 | Key | Default | Meaning |
@@ -119,7 +119,7 @@ so they have to be the same in every era, or constructing the task stops with
 
 - `fs_default` and `fs_StatInference` (the latter only where it is read, by the `StatInference` tasks);
 - `crab` (the whole block) and `runTokenServer`;
-- `anaTuple_scheduling` and `use_cmssw_env_AnaTupleProduction`;
+- `anaTuple.scheduling` and `anaTuple.use_cmssw_env`;
 - for each entry of `payload_producers`: `n_cpus`, `max_runtime`, `crab_memory`, `save_as` and
   `cmssw_env`.
 

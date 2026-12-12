@@ -111,8 +111,8 @@ A `--branches` selection (`BranchSelectionError`) does not fit the numbering of 
 `EraDependentValueError`: a setting that a run over several eras reads once differs between its
 eras. The message names the key and each era's value. Make it the same in every era, or run the
 eras separately. The settings are `fs_default`, `fs_StatInference`, the `crab` block, `runTokenServer`,
-`anaTuple_scheduling`,
-`use_cmssw_env_AnaTupleProduction` and, per `payload_producers` entry, `n_cpus`, `max_runtime`,
+`anaTuple.scheduling`,
+`anaTuple.use_cmssw_env` and, per `payload_producers` entry, `n_cpus`, `max_runtime`,
 `crab_memory`, `save_as` and `cmssw_env`; everything else, including `fs_anaTuple`, `fs_HistTuple`,
 `fs_Hists`, `fs_anaCacheTuple` and `fs_plots`, may differ ([Eras](concepts/eras.md#settings-that-must-agree-between-the-eras)).
 A [meta-era](concepts/eras.md#meta-eras) is the exception for those: `HistMergerTask` and
@@ -320,7 +320,7 @@ The same step stops on `Columns changed type while fusing`, which lists every co
 fused file does not preserve.
 
 ## `Column '…' is declared shift-invariant but differs in …` in `AnaTupleFileTask`
-A column listed in `anaTuple_shift_invariant_columns` does change under the named shift, so it cannot
+A column listed in `anaTuple.shift_invariant_columns` does change under the named shift, so it cannot
 be taken from the central tree. It is usually a generator quantity attached to a reconstructed object
 (a matched gen jet or lepton, a flavour label of a jet), which follows the selected object. Remove the
 pattern that matches it and produce the anaTuples again under a new `--version`: the files already
@@ -384,3 +384,63 @@ from values that are not part of the central event (rounded, for floating-point 
 delta), and readers may add different such values back. `Central.<array>` read from such a shifted tree also comes with the size of the
 shifted collection. The shifted values of an event whose collection is not longer after the shift
 are correct. The anaTuples have to be produced again; there is no way to repair them afterwards.
+
+## Kinematic variations
+Configuration: [Kinematic variations](configuration/kinematic-variations.md) and
+[The `anaTuple` section](configuration/anatuple.md).
+
+### `Production parameters at top level next to the 'anaTuple' section: move them into it`
+An analysis with an `anaTuple:` section keeps all production parameters in it. Move each listed top-level key
+(`anaTupleDef` to `anaTuple.definition`, and so on) into the section. The loader also stops on
+`Unknown anaTuple parameters` (a misspelled key) and on a section that is not a mapping.
+
+### `… was produced for a Central computed downstream: its data bad-MET filter (runs …) was left to that computation`
+The data anaTuple was produced with Central in `kinematic_variations.compute`, so its bad-MET filter
+was not applied at production; the job now reads Central from the file and would never apply it. List
+Central in `kinematic_variations.compute` again, or produce new anaTuples.
+
+### `Central is computed downstream (kinematic_variations.compute), but the corrections … read reconstructed objects and are applied at AnaTuple`
+With Central computed downstream, production selects no objects. Remove `AnaTuple` from the stages of
+the listed corrections and apply them at `AnalysisCache` and `HistTuple`.
+
+### `… was produced with met_type …, the configuration here gives …`
+The MET definition changed since production, so stored and computed variations would carry different
+MET. Restore `met_type` or produce new anaTuples.
+
+### `Source … is neither stored in … nor listed in kinematic_variations.compute`
+The file has no tree for the source and the job does not compute it. Add the source to
+`kinematic_variations.compute`, or produce the anaTuples with it stored (`store: all`, or a
+`consumed` source that is not computed).
+
+### `… lacks the columns […], which the kinematic variations computed here read`
+The anaTuple does not hold the branches the variation interface reads (`input_columns`). Store them in
+the anaTuple definition, or store the variations at production.
+
+### `Kinematic variations are computed at … (kinematic_variations.compute), but the kinematic corrections […] are not applied there`
+The analysis computes kinematic variations downstream, and the named kinematic corrections do not list
+the stage. Add `AnalysisCache` and `HistTuple` to their `stages` in `global.yaml` (and in every era
+`global.yaml` with its own `corrections` block).
+
+### `Kinematic variations are computed at …, but the corrections […] read reconstructed objects`
+A weight or recoil correction that reads reconstructed objects is not applied at the computing stage.
+Add the stage (`HistTuple`) to the `stages` of the named corrections in `global.yaml`.
+
+### `Cache … has N rows, … has M`
+A cache is matched to its anaTuple by row number. The cache belongs to another anaTuple file or was
+produced from another production: remove it and run `AnalysisCacheTask` again.
+
+### `… has no variation_config record`, `… was produced with another … than the configuration here`, `the kinematic correction … is applied at production only / here only`
+A job that takes some variations from the file and computes others checks the file's
+`variation_config` record against its own corrections. Compute every variation that uses the
+correction in `kinematic_variations.compute` (Central included), or produce new anaTuples.
+`AnaTupleMergeTask` stops with `The variation_config record of … differs` when the inputs of one merge
+come from different productions.
+
+### `Dataset … sets applyTriggerFilter, which anaTuple.selection replaces`
+Remove `applyTriggerFilter` from the dataset and give it a rule in `anaTuple.selection.apply`.
+`No rule of anaTuple.selection.apply matches dataset …` means a sample is covered by no rule: add one.
+
+### `Unexpected TrigObj_filterBits description` / bit-table mismatch / `trigger_object_bits.yaml has no bit names for nano_version`
+The input's trigger-object bit descriptions differ from the table for the era's `nano_version`, or
+the version has no table. Add the version to `config/trigger_object_bits.yaml`
+([how](configuration/anatuple.md#trigger-objects)).

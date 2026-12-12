@@ -71,7 +71,7 @@ maps are not merged), and these branches write the same file.
 A probe that fails is retried once and, if it still fails, writes a result marked not ok and
 prints a warning: calibration is an optimisation and never blocks production. That result counts
 as the task's output, so to re-probe a dataset after fixing the cause, delete its json. Set
-`anaTuple_scheduling.probe_enabled: false` to skip the stage entirely.
+`anaTuple.scheduling.probe_enabled: false` to skip the stage entirely.
 
 ### `AnaTupleFileTask`
 Runs the analysis producer `AnaProd/anaTupleProducer.py` over one input file and fuses its
@@ -82,8 +82,14 @@ only the first file of each dataset is used, and at most `N` events of it. Branc
 into jobs by estimated cost rather than in fixed-size chunks; see
 [job composition](../workflow/htcondor.md#how-branches-become-jobs).
 
+When [`kinematic_variations`](../configuration/kinematic-variations.md) lists sources to compute
+downstream, the producer writes only the stored ones (`--uncertainties`, Central always) and the
+central output carries the `variation_config` record. `anaTuple.trigger_objects` adds the
+per-type trigger-object columns, and `anaTuple.selection` the preselection of the
+[`anaTuple` section](../configuration/anatuple.md).
+
 The producer runs in the FLAF environment, or inside CMSSW when the analysis sets
-`use_cmssw_env_AnaTupleProduction: true` in its `global.yaml` (only HH→bb̄ττ does). An input file
+`anaTuple.use_cmssw_env: true` in its `global.yaml` (`use_cmssw_env_AnaTupleProduction` in an analysis without the [`anaTuple` section](../configuration/anatuple.md); only HH→bb̄ττ sets it). An input file
 with no events, or one that turns out to be corrupted, gives an empty anaTuple with a report
 marked invalid, which the merge plan skips.
 
@@ -96,10 +102,13 @@ columns in the analysis anaTuple definition.
 The analysis `global.yaml` can list the columns that no shift changes:
 
 ```yaml
-anaTuple_shift_invariant_columns:  # regular expressions, matched with re.search
-  - "^weight_(gen|xs)$"
-  - "^LHE_"
+anaTuple:
+  shift_invariant_columns:  # regular expressions, matched with re.search
+    - "^weight_(gen|xs)$"
+    - "^LHE_"
 ```
+
+(`anaTuple_shift_invariant_columns` at top level in an analysis without the `anaTuple` section.)
 
 Those columns are stored in the central tree only; the central placeholder rows (events selected
 only by a shift) get them from a shift that selected the event. The fuse step checks that every
@@ -113,7 +122,7 @@ Build the **merge plan**. `AnaTupleFileListBuilderTask` has one branch per MC da
 branch `data` for all data datasets; it reads the reports of the dataset's per-file anaTuples,
 drops files marked invalid and, for MC, the fewest events' worth of files needed so that no
 luminosity block appears in two files, and groups the rest into outputs of about
-`nEventsPerFile` events (per process group in `global.yaml`; default 1 000 000 for data,
+`anaTuple.events_per_file` events (per process group in `global.yaml`; default 1 000 000 for data,
 100 000 otherwise). It can run on a batch system and writes the plan and the combined reports to
 `<version>/AnaTupleFileList/<era>/` and `<version>/AnaTupleFileList_reports/<era>/` on
 `fs_anaTuple`. `AnaTupleFileListTask` always runs locally and only copies each plan into the
@@ -134,7 +143,7 @@ partial plan that counts as complete.
 
 ### `AnaTupleMergeTask`
 Merges per-file anaTuples according to the merge plan. **One branch per merge-plan item**; each
-writes one or more files of about `nEventsPerFile` events, `anaTuple_<N>.root` under
+writes one or more files of about `anaTuple.events_per_file` events, `anaTuple_<N>.root` under
 `<version>/AnaTuples/<era>/<dataset>/` on `fs_anaTuple`, so a dataset usually has several branches
 and several files. All data datasets are merged into the single sample `data` (files named
 `anaTuple_<eraLetter><eraVersion>_<N>.root`), filtered to the plan item's runs and with duplicate events
@@ -146,7 +155,11 @@ the whole dataset are only known here — or, for a process whose processor (suc
 [stitcher](../concepts/stitching.md)) declares `dependency_level: {AnaTupleMerge: process}`, of
 all the process's datasets;
 in the 2024+ shared-MC eras it also writes `weight_base_cmb`. Columns matching the regular
-expressions in `anaTupleMerge_drop_columns` are left out of the output.
+expressions in `anaTuple.merge_drop_columns` are left out of the output.
+
+The `variation_config` record ([kinematic variations](../configuration/kinematic-variations.md))
+is copied into every output; the merge stops if the inputs have different records or only some have
+one.
 
 - **Parameter:** `--delete-inputs-after-merge` (bool, default `false`) — meant to remove the
   per-file inputs once the merge has succeeded, to save space.
@@ -166,6 +179,10 @@ anaTuple file and writes one **histTuple** to `<version>/HistTuples/<era>/<datas
 histogram step reads. **One branch per merged anaTuple file** (data as the single sample `data`;
 plan items without events are skipped); several branches are grouped per batch job
 (`--tasks-per-job`, default `10`).
+
+The job's `n_cpus` is passed to `HistTupleProducer.py` as `--nThreads`. It is used when
+[`kinematic_variations`](../configuration/kinematic-variations.md) lists sources to compute: they
+run in one event loop with implicit multithreading, which is off with `--nEvents` (`--test`).
 
 Payload-producer columns (DNN scores and the like) are not computed here: they are read from the
 [`AnalysisCacheTask`](#analysiscachetask) outputs, which this task requires for every histTuple
@@ -349,6 +366,10 @@ producer also sets `needs_aggregation`). A producer's `dependencies` run first, 
 (run inside CMSSW) come from its `payload_producers` entry. A producer that runs an ONNX model
 creates its sessions with `FLAF.Common.OnnxSession`, so that its outputs do not depend on the core
 count of the node ([NN outputs and the CPU of the node](../concepts/environment.md#nn-outputs-and-the-cpu-of-the-node)).
+
+For MC the task writes a cache tree per variation (`Events__<source>__<Up|Down>`) when
+`store_noncentral` is set or `kinematic_variations.compute` lists a source other than Central. For
+a computed source, the producer makes one dataframe per variation from the central tree.
 
 - **Parameter:** `--producer-to-run` (which payload producer to run; required).
 - **Caveat:** on a cold cache this can be **time-consuming** (≈ 1 h per branch). Reuse it across

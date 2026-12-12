@@ -19,6 +19,7 @@ from FLAF.AnaProd.tasks import (
     anaTuple_plans_ready,
 )
 from FLAF.Common.Utilities import getCustomisationSplit, ServiceThread
+from FLAF.Common.KinematicVariations import KinematicVariations
 import FLAF.Common.TheoryUncertainties as TheoryUncertainties
 from FLAF.Common.Setup import merge_process_of
 from FLAF.Common.HistMergeStream import stream_merge
@@ -537,6 +538,8 @@ class HistTupleProducerTask(Task, HTCondorWorkflow, CrabWorkflow, law.LocalWorkf
                 channels,
                 "--LAWrunVersion",
                 self.version,
+                "--nThreads",
+                str(self.n_cpus),
             ]
             if compute_unc_histograms:
                 HistTupleProducer_cmd.extend(
@@ -1420,10 +1423,16 @@ class AnalysisCacheTask(Task, HTCondorWorkflow, CrabWorkflow, law.LocalWorkflow)
                         "--LAWrunVersion",
                         self.version,
                     ]
+                    # Variations from the file, or computed here (kinematic_variations).
+                    computes_variations = any(
+                        source != "Central"
+                        for source in KinematicVariations(
+                            self.global_params, self.setup.weights_config
+                        ).compute
+                    )
                     if (
-                        self.global_params["store_noncentral"]
-                        and dataset_name != "data"
-                    ):
+                        self.global_params["store_noncentral"] or computes_variations
+                    ) and dataset_name != "data":
                         analysisCacheProducer_cmd.extend(
                             ["--compute_unc_variations", "True"]
                         )

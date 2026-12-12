@@ -463,6 +463,61 @@ def meta_eras(ana_path):
     return groups
 
 
+# Parameters of the anaTuple production. An analysis that has an `anaTuple` section in its
+# global.yaml keeps them there, under the first name; one without the section keeps them at top
+# level, under the second name (None: section only).
+ANATUPLE_PARAMS = {
+    "definition": "anaTupleDef",
+    "merge_drop_columns": "anaTupleMerge_drop_columns",
+    "shift_invariant_columns": "anaTuple_shift_invariant_columns",
+    "scheduling": "anaTuple_scheduling",
+    "use_cmssw_env": "use_cmssw_env_AnaTupleProduction",
+    "events_per_file": "nEventsPerFile",
+    "trigger_objects": None,
+    "selection": None,
+    "gen_particles": None,
+}
+
+
+def check_anaTuple_section(global_params):
+    section = global_params.get("anaTuple")
+    if section is None:
+        return
+    if not isinstance(section, dict):
+        raise RuntimeError(
+            f"'anaTuple' must be a mapping of production parameters, got {type(section).__name__}."
+        )
+    unknown = sorted(set(section) - set(ANATUPLE_PARAMS))
+    if unknown:
+        raise RuntimeError(
+            f"Unknown anaTuple parameters {unknown}; known: {sorted(ANATUPLE_PARAMS)}."
+        )
+    at_top = {
+        old: new
+        for new, old in ANATUPLE_PARAMS.items()
+        if old is not None and old in global_params
+    }
+    if at_top:
+        moves = ", ".join(f"{old} -> anaTuple.{new}" for old, new in at_top.items())
+        raise RuntimeError(
+            f"Production parameters at top level next to the 'anaTuple' section: move them into it ({moves})."
+        )
+
+
+def anaTupleParam(global_params, name, default=None):
+    """A parameter of the anaTuple production, from the `anaTuple` section if the analysis has
+    one, otherwise from its top-level name."""
+    if name not in ANATUPLE_PARAMS:
+        raise KeyError(f"Unknown anaTuple parameter '{name}'.")
+    section = global_params.get("anaTuple")
+    if section is not None:
+        return section.get(name, default)
+    old_name = ANATUPLE_PARAMS[name]
+    if old_name is None:
+        return default
+    return global_params.get(old_name, default)
+
+
 class Setup:
     _global_instances = {}
 
@@ -523,6 +578,7 @@ class Setup:
                 self.global_params["shared_mc"] = reuse_global["shared_mc"]
 
         apply_customisations(self.global_params, customisations)
+        check_anaTuple_section(self.global_params)
         if self.global_params.get("era") != era:
             raise RuntimeError(
                 f"era '{era}': the configuration says era: "

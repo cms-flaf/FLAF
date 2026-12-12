@@ -64,7 +64,7 @@ parallel. What a branch *is* depends on the task:
 - `InputFileTask` has **one branch per dataset**.
 - `AnaTupleFileTask` has **one branch per input NanoAOD file**.
 - `AnaTupleMergeTask` has **one branch per merge-plan item**, a group of per-file anaTuples that
-  becomes one or more merged files of about `nEventsPerFile` events — so a dataset usually has
+  becomes one or more merged files of about `anaTuple.events_per_file` events — so a dataset usually has
   several.
 - `HistTupleProducerTask` has **one branch per merged anaTuple file**.
 - `HistFromNtupleProducerTask` has **one branch per (dataset, chunk of `--n-files-per-job`

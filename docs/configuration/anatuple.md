@@ -148,12 +148,16 @@ bits of `GenPart_statusFlags` are available as boolean columns (`GenPart_isPromp
 `GenPart_isHardProcess`, `GenPart_fromHardProcess`, `GenPart_isFirstCopy`, `GenPart_isLastCopy`, ...).
 The mother index of a kept particle points to its nearest kept ancestor. A stored index into GenPart of
 another collection (`Electron_genPartIdx`, `Muon_genPartIdx`, ...) points to the same particle in the
-pruned collection, or is -1 if that particle was dropped. Only the stored columns are pruned:
-everything the production computes from GenPart sees the full collection.
+pruned collection, or is -1 if that particle was dropped. `Tau_genPartIdx` and `boostedTau_genPartIdx`
+cannot be stored with the pruning: for a tau matched to a visible tau only they index GenVisTau, with the
+same `genPartFlav` as a GenPart match, so the production stops; store `Tau_genPartFlav` (and GenVisTau)
+instead. Only the stored columns are pruned, and only in MC: everything the production computes from
+GenPart sees the full collection.
 
 Code that reads the stored GenPart downstream must give the same result on the pruned collection as on
 the full one. A rule set that keeps every tau descendant, each charged lepton with its mother, and the
 first copy (with its mother) and last copy (with its decay products) of tops, W, Z, H and X reproduces
 FLAF's generator leptons, the TT decay identification and the HH→bbWW signal chain exactly in 2022
-TT and signal samples, with 25 instead of 51 particles per event (HH_bbWW `config/global.yaml`).
+TT and signal samples, with 25 instead of 51 particles per event (the HH_bbWW configuration for the
+kinematic-variations anaTuples).
 

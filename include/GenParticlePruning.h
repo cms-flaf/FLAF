@@ -30,7 +30,10 @@ namespace gen_pruning {
             }
         } else if (extend == Extend::Daughters || extend == Extend::Descendants) {
             std::vector<int> stack(daughters[idx].begin(), daughters[idx].end());
+            size_t visits = 0;
             while (!stack.empty()) {
+                if (++visits > mother.size())
+                    throw std::runtime_error("gen_pruning: the mother indices form a cycle");
                 const int d = stack.back();
                 stack.pop_back();
                 kept[d] = keep;
@@ -94,6 +97,14 @@ namespace gen_pruning {
         }
         return result;
     }
+    // A GenPart column reduced to the kept particles.
+    template <typename T>
+    ROOT::RVec<T> TakeKept(const ROOT::RVec<T>& values, const ROOT::RVec<int>& kept_indices, size_t n_gen) {
+        if (values.size() != n_gen)
+            throw std::runtime_error("gen_pruning::TakeKept: a GenPart column has another size than GenPart");
+        return ROOT::VecOps::Take(values, kept_indices);
+    }
+
     // An index into the full GenPart collection (of a reconstructed object, a mother) mapped to the
     // pruned one: the position of the particle, or -1 if it was dropped.
     template <typename I>

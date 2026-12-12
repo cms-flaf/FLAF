@@ -22,7 +22,7 @@ GenPart_statusFlags are available as boolean columns GenPart_<flag> (STATUS_FLAG
 index of a kept particle points to its nearest kept ancestor. A stored index into GenPart of another
 collection (`<X>_genPartIdx`, `<X>_genPartIdxMother`, e.g. Electron_genPartIdx) points to the same
 particle in the pruned collection, or is -1 if that particle is dropped. The pruning applies to the stored
-columns only: everything the production computes from GenPart sees the full collection.
+columns only: everything the production computes from GenPart sees the full collection. MC only.
 """
 
 import os
@@ -50,6 +50,10 @@ STATUS_FLAGS = [
 EXTEND = {("", ""): 0, ("+", ""): 1, ("++", ""): 2, ("", "+"): 3, ("", "++"): 4}
 RULE = re.compile(r"^\s*(\+{0,2})(keep|drop)(\+{0,2})\s+(.+?)\s*$")
 PREFIX = "__genPruning"
+# The tau match index points into GenPart, or into GenVisTau for a tau matched to a visible tau only,
+# with the same genPartFlav 5 in both cases (CMSSW PhysicsTools/NanoAOD/plugins/
+# CandMCMatchTableProducer.cc): it cannot follow the pruning.
+UNREMAPPABLE_INDEX_COLUMNS = ("Tau_genPartIdx", "boostedTau_genPartIdx")
 
 
 def parse_rules(rules):
@@ -126,10 +130,17 @@ def prune(df, rules, columns):
     n_gen = f"{PREFIX}_n_gen"
     df = df.Define(n_gen, "GenPart_pdgId.size()")
     for column in columns:
+        if column in UNREMAPPABLE_INDEX_COLUMNS:
+            collection = column.split("_")[0]
+            raise RuntimeError(
+                f"{column} indexes GenPart or GenVisTau depending on the match, so it cannot "
+                f"follow the GenPart pruning: store {collection}_genPartFlav (and GenVisTau) "
+                "instead."
+            )
         if column == "GenPart_genPartIdxMother":
             expression = f"gen_pruning::RemapMothers(GenPart_genPartIdxMother, {kept})"
         elif column.startswith("GenPart_"):
-            expression = f"ROOT::VecOps::Take({column}, {kept})"
+            expression = f"gen_pruning::TakeKept({column}, {kept}, {n_gen})"
         elif is_index_column(column):
             expression = f"gen_pruning::RemapIndices({column}, {kept}, {n_gen})"
         else:

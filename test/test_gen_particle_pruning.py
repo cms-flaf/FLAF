@@ -194,6 +194,32 @@ class Prune(unittest.TestCase):
         self.assertEqual(list(values["GenPart_pt"][0]), [0.0, 1.0, 3.0, 4.0, 6.0])
         self.assertEqual(list(values["Electron_genPartIdx"][0]), [3, -1, -1])
 
+    def gen_df(self):
+        df = ROOT.RDataFrame(1)
+        df = df.Define("GenPart_pdgId", "ROOT::RVecI{2212, 6, 24}")
+        df = df.Define("GenPart_genPartIdxMother", "ROOT::RVec<short>{-1, 0, 1}")
+        return df.Define("GenPart_statusFlags", "ROOT::RVec<unsigned short>{0, 0, 0}")
+
+    def test_tau_index_refused(self):
+        # A tau index can point into GenVisTau: remapping it as a GenPart index would be silent.
+        for column in ["Tau_genPartIdx", "boostedTau_genPartIdx"]:
+            with self.subTest(column=column):
+                df = self.gen_df().Define(column, "ROOT::RVec<short>{0}")
+                with self.assertRaisesRegex(
+                    RuntimeError, f"{column} indexes GenPart or GenVisTau"
+                ):
+                    prune(df, ["keep *"], ["GenPart_pdgId", column])
+
+    def test_column_of_another_size_refused(self):
+        df = self.gen_df().Define("GenPart_extra", "ROOT::RVecF{1.f, 2.f}")
+        df = prune(df, ["keep *"], ["GenPart_pdgId", "GenPart_extra"])
+        with self.assertRaises(Exception):
+            df.AsNumpy(["GenPart_extra"])
+
+    def test_descendant_cycle_refused(self):
+        with self.assertRaises(Exception):
+            cpp_kept([1, 0], [(True, 4, [0])])
+
     def test_affected_columns(self):
         from FLAF.Common.GenParticlePruning import affected_columns
 

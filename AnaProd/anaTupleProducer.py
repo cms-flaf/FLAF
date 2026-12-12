@@ -506,7 +506,7 @@ def createAnatuple(
             if branch_name in dfw.colToSave:
                 dfw.Redefine(branch_name, f"static_cast<int>({branch_name})")
         gen_particle_rules = anaTupleParam(setup.global_params, "gen_particles")
-        if gen_particle_rules is not None:
+        if gen_particle_rules is not None and not isData:
             # Only the stored GenPart columns: what this job computed from GenPart saw all of it.
             dfw.df = GenParticlePruning.prune(
                 dfw.df,

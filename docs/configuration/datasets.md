@@ -111,6 +111,10 @@ cross-section file that the era's `global.yaml` selects with `crossSectionsFile`
 An unknown name fails AnaTuple production. For signals whose normalisation is set elsewhere, the
 entry `1pb` (a cross-section of 1 pb, defined in that file) is conventional.
 
+Single-Higgs cross-sections and branching ratios carry explicit Higgs-mass suffixes (`_MH125`,
+`_MH125p38`, `_MH125p40`) so each analysis selects the mass point and YR set it targets without
+affecting other analyses; unsuffixed names remain as aliases to the existing defaults.
+
 ## Adding a dataset
 
 1. **Choose the file** by the split rule above.

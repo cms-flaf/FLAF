@@ -119,6 +119,7 @@ class Record(unittest.TestCase):
         self.check(record, record)
 
 
+@pytest.mark.needs_root
 class KinematicStages(unittest.TestCase):
     DOWNSTREAM = ["AnaTuple", "AnalysisCache", "HistTuple"]
 

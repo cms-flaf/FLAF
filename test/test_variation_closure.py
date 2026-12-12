@@ -23,7 +23,11 @@ import numpy as np
 import uproot
 
 from FLAF.Common.TupleHelpers import writeTree
-from FLAF.run_tools.check_variation_closure import compare_histtuples, compare_trees
+from FLAF.run_tools.check_variation_closure import (
+    compare_histtuples,
+    compare_trees,
+    computing_corrections,
+)
 
 
 def tree(ids, x, jets):
@@ -87,6 +91,34 @@ class Compare(unittest.TestCase):
                 f["Events"] = {"x": np.array([1.0])}
             with self.assertRaisesRegex(RuntimeError, "no TTree"):
                 compare_histtuples(empty, empty, 1e-2, 0, 0)
+
+
+class Stages(unittest.TestCase):
+    # The computing run of the closure check passes the stage check, also for an analysis that
+    # computes nothing in its own configuration.
+    def test_computing_run(self):
+        from FLAF.Common.KinematicVariations import (
+            KinematicVariations,
+            check_kinematic_corrections,
+        )
+
+        corrections = {
+            "JER": {"stages": ["AnaTuple", "HistTuple"], "apply_jet_horns_fix": True},
+            "JEC": {"stage": "AnaTuple"},
+            "btag": {"stages": ["AnaTuple", "HistTuple"]},
+        }
+        written = computing_corrections(corrections)
+        variations = KinematicVariations(
+            {"kinematic_variations": {"compute": ["JER"]}}, {"shape": {"JER": {}}}
+        )
+        for stage in ["AnalysisCache", "HistTuple"]:
+            check_kinematic_corrections(variations, {"corrections": written}, stage)
+        self.assertEqual(written["btag"], corrections["btag"])
+        self.assertTrue(written["JER"]["apply_jet_horns_fix"])
+        self.assertEqual(
+            written["JEC"]["stages"], ["AnaTuple", "AnalysisCache", "HistTuple"]
+        )
+        self.assertEqual(corrections["JEC"], {"stage": "AnaTuple"})
 
 
 if __name__ == "__main__":

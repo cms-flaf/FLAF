@@ -416,6 +416,11 @@ The file has no tree for the source and the job does not compute it. Add the sou
 The anaTuple does not hold the branches the variation interface reads (`input_columns`). Store them in
 the anaTuple definition, or store the variations at production.
 
+### `Kinematic variations are computed at … (kinematic_variations.compute), but the kinematic corrections […] are not applied there`
+The analysis computes kinematic variations downstream, and the named kinematic corrections do not list
+the stage. Add `AnalysisCache` and `HistTuple` to their `stages` in `global.yaml` (and in every era
+`global.yaml` with its own `corrections` block).
+
 ### `Kinematic variations are computed at …, but the corrections […] read reconstructed objects`
 A weight or recoil correction that reads reconstructed objects is not applied at the computing stage.
 Add the stage (`HistTuple`) to the `stages` of the named corrections in `global.yaml`.

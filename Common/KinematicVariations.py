@@ -28,6 +28,8 @@ CENTRAL = "Central"
 RECORD_NAME = "variation_config"
 STORE_MODES = ("all", "consumed")
 KEYS = ("compute", "store", "interface")
+# The stages that compute the listed sources.
+DOWNSTREAM_STAGES = ("AnalysisCache", "HistTuple")
 
 
 class KinematicVariations:
@@ -134,21 +136,47 @@ def check_production_corrections(variations, to_apply_names):
         )
 
 
+def correction_stages(params):
+    """The stages of a correction entry of the configuration."""
+    stages = list(params.get("stages", []))
+    if "stage" in params:
+        stages.append(params["stage"])
+    return stages
+
+
+def check_kinematic_corrections(variations, global_params, stage):
+    """Raise if the analysis computes kinematic variations downstream and a kinematic correction
+    is not applied at `stage`: the variations computed there would miss it."""
+    if not variations.compute:
+        return
+    from Corrections.Corrections import Corrections
+
+    missing = sorted(
+        name
+        for name, params in (global_params.get("corrections") or {}).items()
+        if name in Corrections.kinematic_corrections
+        and stage not in correction_stages(params)
+    )
+    if missing:
+        raise RuntimeError(
+            f"Kinematic variations are computed at {stage} (kinematic_variations.compute), but "
+            f"the kinematic corrections {missing} are not applied there: add {stage} to their "
+            "stages."
+        )
+
+
 def check_object_dependent_corrections(global_params, stage):
     """Raise unless every correction that reads reconstructed objects (weights, the bosonic
     recoil) is applied at `stage`: on a variation computed downstream, nothing computed it at
     production."""
     from Corrections.Corrections import Corrections
 
-    missing = []
-    for name, params in (global_params.get("corrections") or {}).items():
-        if name not in Corrections.object_dependent_corrections:
-            continue
-        stages = list(params.get("stages", []))
-        if "stage" in params:
-            stages.append(params["stage"])
-        if stage not in stages:
-            missing.append(name)
+    missing = [
+        name
+        for name, params in (global_params.get("corrections") or {}).items()
+        if name in Corrections.object_dependent_corrections
+        and stage not in correction_stages(params)
+    ]
     if missing:
         raise RuntimeError(
             f"Kinematic variations are computed at {stage}, but the corrections {missing} read "

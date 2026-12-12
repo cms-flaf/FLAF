@@ -119,5 +119,47 @@ class Record(unittest.TestCase):
         self.check(record, record)
 
 
+class KinematicStages(unittest.TestCase):
+    DOWNSTREAM = ["AnaTuple", "AnalysisCache", "HistTuple"]
+
+    def check(self, compute, corrections, stage="HistTuple"):
+        from FLAF.Common.KinematicVariations import check_kinematic_corrections
+
+        variations = make({"compute": compute} if compute else None)
+        check_kinematic_corrections(variations, {"corrections": corrections}, stage)
+
+    def test_computed_needs_the_stage(self):
+        self.check(
+            ["JER"],
+            {
+                "JEC": {"stages": self.DOWNSTREAM},
+                "JER": {"stages": self.DOWNSTREAM, "apply_jet_horns_fix": True},
+                "mu": {"stage": "AnaTuple"},
+            },
+        )
+        self.check(["Central"], {"JEC": {"stage": "AnalysisCache"}}, "AnalysisCache")
+        with self.assertRaisesRegex(
+            RuntimeError, r"\['eleES', 'metUnclustered'\] are not applied there"
+        ):
+            self.check(
+                ["JER"],
+                {
+                    "JEC": {"stages": self.DOWNSTREAM},
+                    "eleES": {"stages": ["AnaTuple", "HistTuple"]},
+                    "metUnclustered": {"stage": "AnaTuple"},
+                },
+                "AnalysisCache",
+            )
+
+    def test_nothing_computed_is_unchecked(self):
+        # Must not break: today's configurations, HH_bbWW main's eleES at AnalysisCache included.
+        self.check(
+            [], {"JEC": {"stage": "AnaTuple"}, "btag": {"stages": self.DOWNSTREAM}}
+        )
+        self.check(
+            [], {"eleES": {"stages": ["AnaTuple", "AnalysisCache"]}}, "AnalysisCache"
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

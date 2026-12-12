@@ -93,12 +93,12 @@ def createHistTuple(
     ]
     computed = [v for v in all_variations if variations.is_computed(v[0])]
     stored = [v for v in all_variations if not variations.is_computed(v[0])]
+    Variations.check_kinematic_corrections(variations, setup.global_params, stage)
     corrections = Utilities.CreateCorrections(
         setup,
         dataset_name,
         stage=stage,
         aggregated_caches=aggregatedCacheNames,
-        apply_kinematic_corrections=bool(computed),
     )
     histTupleDef.Initialize()
     histTupleDef.analysis_setup(setup)

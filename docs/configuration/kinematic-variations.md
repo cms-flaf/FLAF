@@ -20,6 +20,20 @@ kinematic_variations:
 
 Without the block nothing is computed downstream and every variation is stored.
 
+The kinematic corrections (`Corrections.kinematic_corrections`: `tauES`, `eleES`, `JEC`, `JER`,
+`muScaRe`, `metUnclustered`) compute the variations, so with a non-empty `compute` they are applied
+at `AnalysisCache` and `HistTuple` too, through their `stages`:
+
+```yaml
+corrections:
+  JEC: { stages: [ AnaTuple, AnalysisCache, HistTuple ] }
+  JER: { stages: [ AnaTuple, AnalysisCache, HistTuple ], apply_jet_horns_fix: true }
+```
+
+`AnalysisCacheProducer` and `HistTupleProducer` stop if `compute` is non-empty and a kinematic
+correction misses their stage. A configuration with its own `corrections` block per era sets the
+stages in each of them.
+
 ## Production
 
 `AnaTupleFileTask` passes the stored sources to the producer (`--uncertainties`); Central is always

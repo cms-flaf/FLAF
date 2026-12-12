@@ -171,12 +171,8 @@ def createAnalysisCache(
     ]
     computed = [v for v in all_variations if variations.is_computed(v[0])]
     stored = [v for v in all_variations if not variations.is_computed(v[0])]
-    corrections = Utilities.CreateCorrections(
-        setup,
-        dataset_name,
-        stage=stage,
-        apply_kinematic_corrections=bool(computed),
-    )
+    Variations.check_kinematic_corrections(variations, setup.global_params, stage)
+    corrections = Utilities.CreateCorrections(setup, dataset_name, stage=stage)
     interface = None
     if computed:
         interface = variations.interface_module()

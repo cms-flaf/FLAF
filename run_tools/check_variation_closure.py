@@ -108,6 +108,23 @@ def compare_histtuples(file_a, file_b, rtol, atol, max_event_fraction):
     return report, passed
 
 
+def computing_corrections(corrections):
+    """The corrections block with the kinematic corrections also applied at the stages that
+    compute variations (KinematicVariations.check_kinematic_corrections)."""
+    from Corrections.Corrections import Corrections
+    from FLAF.Common.KinematicVariations import DOWNSTREAM_STAGES, correction_stages
+
+    result = {}
+    for name, params in corrections.items():
+        if name in Corrections.kinematic_corrections:
+            stages = correction_stages(params)
+            stages += [s for s in DOWNSTREAM_STAGES if s not in stages]
+            params = {k: v for k, v in params.items() if k not in ("stage", "stages")}
+            params["stages"] = stages
+        result[name] = params
+    return result
+
+
 def run_histtuple(args, compute, out_file, user_custom):
     flaf_path = os.environ["FLAF_PATH"]
     cmd = [
@@ -191,7 +208,12 @@ def main():
         custom_file = os.path.join(args.workDir, f"user_custom_{label}.yaml")
         with open(custom_file, "w") as f:
             f.write(base_custom)
-            yaml.safe_dump({"kinematic_variations": dict(block, compute=compute)}, f)
+            custom = {"kinematic_variations": dict(block, compute=compute)}
+            if compute:
+                custom["corrections"] = computing_corrections(
+                    setup.global_params.get("corrections") or {}
+                )
+            yaml.safe_dump(custom, f)
         outputs[label] = os.path.join(args.workDir, f"histTuple_{label}.root")
         run_histtuple(args, compute, outputs[label], custom_file)
 

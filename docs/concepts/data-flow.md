@@ -135,6 +135,16 @@ A per-file or merged anaTuple has one tree per variation: `Events` for the centr
   variation that selected the event, so a shifted tree reads them — and the merged `weight_base`
   built from them — from `Central` for every event it selected. See
   [`AnaTupleFileTask`](../reference/tasks.md#anatuplefiletask).
+- The reco objects of a tree are those of its variation: `SelectRecoP4` defines `<obj>_p4` from
+  `<obj>_p4_<variation>`, and an object that a variation does not shift keeps its central correction.
+  The soft-drop mass of the AK8 jets follows the same rule as the column `FatJet_softDropMass`:
+  the mass of the soft-drop subjets, with the current JEC and shifted with the jet energy scale and
+  resolution (Corrections `jet.py`). `FatJet_msoftdrop` stays the NanoAOD value in every tree.
+  NanoAOD computes it from subjets that carry the JEC of the MiniAOD step. For 2023 data in
+  NanoAODv12 that JEC is out of date, and `FatJet_msoftdrop` is about 6–14% low, depending on the
+  run period. The `SubJet_*` columns are also the NanoAOD values. The corrected subjets are
+  `SubJet_p4`: they add up to `FatJet_softDropMass`, as the NanoAOD subjets add up to
+  `FatJet_msoftdrop`.
 
 ## Where the outputs live
 

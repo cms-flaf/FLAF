@@ -219,6 +219,119 @@ class TestDynamicCap(unittest.TestCase):
             bsn.DynamicCapConfig({"min_neff": 0.25})
 
 
+class SplitCategories(unittest.TestCase):
+    """Cells group x category x n: the yield of each category is kept."""
+
+    SPEC = {
+        "variable": "ncentralJet",
+        "range": [2, 5],
+        "groups": {"eE": "ch == 11", "muMu": "ch == 22", "e": "ch == 1"},
+        "categories": {"boosted": "b", "resolved": "!b"},
+    }
+    CFG = dict(CFG, pool_groups=[["eE", "muMu"]])
+    BAD = [(1.0, 1.0), (1.0, 1.0), (-1.0, 1.998)]  # S0 = 1, S1 = 0.002
+
+    def run_split(self, changes, cfg=None):
+        bins = list(bsn.expand_bins(self.SPEC))
+        cells = {b: dense(sf=1.3 if "boosted" in b else 0.9) for b in bins}
+        cells.update(changes)
+        tree = {}
+        for b in bins:
+            for syst, k in (("Central", 1.0), ("hfUp", 1.02)):
+                w1 = [w * sf * k for w, sf in cells[b]]
+                tree[f"weight_withSF_{syst}_{b}"] = sum(w1)
+                tree[f"weight_withSF2_{syst}_{b}"] = sum(x * x for x in w1)
+            tree[f"weight_noSF_{b}"] = sum(w for w, _ in cells[b])
+            tree[f"weight_noSF2_{b}"] = sum(w * w for w, _ in cells[b])
+        res = bsn.compute_norm_factors(
+            {"Central": tree}, bins, cfg or self.CFG, layout=bsn.split_layout(self.SPEC)
+        )
+        return tree, res["Central"], res[bsn.DYNAMIC_CAP_KEY]["groups"], res
+
+    def yields(self, tree, factors, groups, category, syst="Central"):
+        names = [f"{g}_{category}_{n}" for g in groups for n in range(2, 6)]
+        before = sum(tree[f"weight_noSF_{b}"] for b in names)
+        after = sum(
+            tree[f"weight_withSF_{syst}_{b}"] * factors[f"norm_{syst}_{b}"]
+            for b in names
+        )
+        return before, after
+
+    def assertKept(self, tree, factors, groups, category):
+        for syst in ("Central", "hfUp"):
+            before, after = self.yields(tree, factors, groups, category, syst)
+            self.assertAlmostEqual(after / before, 1.0, places=10)
+
+    def test_each_category_keeps_its_yield(self):
+        tree, f, rec, res = self.run_split({})
+        for g in self.SPEC["groups"]:
+            for c in self.SPEC["categories"]:
+                self.assertEqual(rec[f"{g}_{c}"]["step"], "own")
+                self.assertKept(tree, f, [g], c)
+        self.assertEqual(bsn.describe_merging(res), [])
+
+    def test_top_then_low_cells_merge(self):
+        tree, f, rec, res = self.run_split({"e_boosted_5": self.BAD})
+        self.assertEqual(rec["e_boosted"]["cells"], [[2], [3], [4, 5]])
+        self.assertKept(tree, f, ["e"], "boosted")
+        # below min_cap: merged upwards, not left with a bad factor
+        tree, f, rec, res = self.run_split({"e_boosted_2": self.BAD})
+        self.assertEqual(rec["e_boosted"]["cells"], [[2, 3], [4], [5]])
+        self.assertKept(tree, f, ["e"], "boosted")
+        self.assertEqual(len(bsn.describe_merging(res)), 1)
+
+    def test_pool_keeps_the_category_yield_of_the_pool(self):
+        bad = {f"muMu_boosted_{n}": [] for n in range(2, 6)}
+        bad["muMu_boosted_4"] = self.BAD
+        tree, f, rec, _ = self.run_split(bad)
+        self.assertEqual(rec["muMu_boosted"]["step"], "pool")
+        self.assertEqual(rec["eE_boosted"]["step"], "pool")
+        self.assertKept(tree, f, ["eE", "muMu"], "boosted")
+        self.assertEqual(
+            f["norm_Central_muMu_boosted_4"], f["norm_Central_eE_boosted_4"]
+        )
+        # nothing else moves
+        self.assertEqual(rec["muMu_resolved"]["step"], "own")
+        self.assertKept(tree, f, ["muMu"], "resolved")
+        self.assertKept(tree, f, ["e"], "boosted")
+
+    def test_shared_when_the_pool_fails(self):
+        bad = {f"{g}_boosted_{n}": [] for g in ("eE", "muMu") for n in range(2, 6)}
+        bad["muMu_boosted_4"] = self.BAD
+        tree, f, rec, _ = self.run_split(bad)
+        self.assertEqual(rec["muMu_boosted"]["step"], "shared")
+        self.assertEqual(rec["eE_boosted"]["step"], "own")  # empty, nothing to fix
+        self.assertEqual(rec["muMu_resolved"]["step"], "own")
+        self.assertKept(tree, f, ["muMu"], "resolved")
+        self.assertTrue(1.0 < f["norm_Central_muMu_boosted_4"] < 1.2)
+
+    def test_none_when_everything_fails(self):
+        bad = {f"e_{c}_{n}": [] for c in ("boosted", "resolved") for n in range(2, 6)}
+        bad["e_boosted_4"] = self.BAD
+        _, f, rec, _ = self.run_split(bad)
+        self.assertEqual(rec["e_boosted"]["step"], "none")
+        self.assertEqual(f["norm_Central_e_boosted_4"], 1.0)
+        self.assertEqual(f["norm_hfUp_e_boosted_4"], 1.0)
+
+    def test_config_errors(self):
+        for pools in ([["eE", "tau"]], [["eE", "muMu"], ["eE", "e"]]):
+            with self.assertRaises(ValueError):
+                self.run_split({}, dict(CFG, pool_groups=pools))
+        with self.assertRaises(ValueError):  # pool_groups without categories
+            bsn.compute_norm_factors(
+                {"Central": tree_sums(all_dense())}, BINS, self.CFG
+            )
+
+    def test_partitions(self):
+        entries = [(n, [f"x_{n}"]) for n in range(2, 6)]
+        got = [[[n for n, _ in c] for c in p] for p in bsn._partitions(entries, 3)]
+        self.assertEqual(got[0], [[2], [3], [4], [5]])
+        self.assertEqual(got[1:3], [[[2], [3], [4, 5]], [[2, 3], [4], [5]]])
+        self.assertEqual(got[-1], [[2, 3, 4, 5]])
+        for p in got:
+            self.assertEqual([n for c in p for n in c], [2, 3, 4, 5])
+
+
 class ExpandBins(unittest.TestCase):
     COMPACT = {
         "variable": "ncentralJet",
@@ -260,6 +373,20 @@ class ExpandBins(unittest.TestCase):
                 "l_3": "(channelId == 1 || channelId == 2) && ncentralJet >= 3",
             },
         )
+
+    def test_categories(self):
+        spec = dict(self.COMPACT, categories={"boosted": "a || b", "resolved": "!a"})
+        cells = bsn.expand_bins(spec)
+        self.assertEqual(len(cells), 12)
+        self.assertEqual(
+            cells["e_boosted_4"], "(channelId == 1) && (a || b) && ncentralJet >= 4"
+        )
+        self.assertEqual(bsn.split_layout(spec), (["e", "mu"], ["boosted", "resolved"]))
+        self.assertIsNone(bsn.split_layout(self.COMPACT))
+        self.assertIsNone(bsn.split_layout({"a": "x == 1"}))
+        for categories in ({}, None, {"boosted": 1}):
+            with self.assertRaises(ValueError):
+                bsn.expand_bins(dict(self.COMPACT, categories=categories))
 
     def test_explicit_form_is_kept(self):
         explicit = {"a": "x == 1", "b": "x == 2"}

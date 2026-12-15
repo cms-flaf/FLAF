@@ -360,6 +360,9 @@ into a single `aggregatedCache` file, which every `HistTupleProducerTask` branch
 receives. **One branch per dataset** of the producer's `target_groups`. Used for producers marked
 `is_global` and `needs_aggregation` that a correction names as its `normCacheProducer` — today
 HH→bb̄WW's `BtagShape`, the b-tag shape normalisation.
+The cells of that normalisation are the producer's `bins`: groups (channels) × range of an integer
+variable, optionally × `categories`, each of which then keeps its yield on its own. `dynamic_cap`
+merges cells where the factor is unreliable (`Analysis/BtagShapeNorm.py`).
 
 - **Parameter:** `--producer-to-aggregate` (required).
 

@@ -159,5 +159,8 @@ the full one. A rule set that keeps every tau descendant, each charged lepton wi
 first copy (with its mother) and last copy (with its decay products) of tops, W, Z, H and X reproduces
 FLAF's generator leptons, the TT decay identification and the HH→bbWW signal chain exactly in 2022
 TT and signal samples, with 25 instead of 51 particles per event (the HH_bbWW configuration for the
-kinematic-variations anaTuples).
+kinematic-variations anaTuples). The Corrections `fatjet_mass` variations, computed downstream, also read
+GenPart: the tops, W, Z and H, their quark daughters, and the mother chain from a top's W to the top.
+Before configuring both, check the rule set with `run_tools/check_variation_closure.py --compute JMS,JMR`
+on a TT and a signal file.
 

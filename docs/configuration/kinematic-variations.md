@@ -21,7 +21,7 @@ kinematic_variations:
 Without the block nothing is computed downstream and every variation is stored.
 
 The kinematic corrections (`Corrections.kinematic_corrections`: `tauES`, `eleES`, `JEC`, `JER`,
-`muScaRe`, `metUnclustered`) compute the variations, so with a non-empty `compute` they are applied
+`muScaRe`, `metUnclustered`, `fatjet_mass`) compute the variations, so with a non-empty `compute` they are applied
 at `AnalysisCache` and `HistTuple` too, through their `stages`:
 
 ```yaml
@@ -31,7 +31,9 @@ corrections:
 ```
 
 `AnalysisCacheProducer` and `HistTupleProducer` stop if `compute` is non-empty and a kinematic
-correction misses their stage. A configuration with its own `corrections` block per era sets the
+correction misses their stage. The `fatjet_mass` resolution smearing of AK8 jets without a generator reference is
+seeded by the event and the position of the jet in the FatJet collection: a variation interface keeps
+the NanoAOD FatJet collection unfiltered and in its order, as the standard interface does. A configuration with its own `corrections` block per era sets the
 stages in each of them.
 
 ## Production

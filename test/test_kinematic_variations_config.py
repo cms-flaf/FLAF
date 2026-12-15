@@ -120,6 +120,21 @@ class Record(unittest.TestCase):
 
 
 @pytest.mark.needs_root
+class StandardInputColumns(unittest.TestCase):
+    def test_create_reco_p4_inputs(self):
+        # CreateRecoP4 reads these beyond the four-momenta, also without JEC/JER.
+        from types import SimpleNamespace
+
+        from FLAF.Common.KinematicVariations import standard_input_columns
+
+        corrections = SimpleNamespace(kinematicInputBranches=lambda: [])
+        columns = standard_input_columns(corrections, {"nano_version": "v12"}, False)
+        self.assertTrue(
+            {"Muon_bsConstrainedPt", "FatJet_msoftdrop", "SubJet_pt"} <= set(columns)
+        )
+
+
+@pytest.mark.needs_root
 class KinematicStages(unittest.TestCase):
     DOWNSTREAM = ["AnaTuple", "AnalysisCache", "HistTuple"]
 

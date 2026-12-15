@@ -272,7 +272,8 @@ def standard_input_columns(corrections, global_params, isData):
             columns.update([f"{obj}_pt", f"{obj}_phi"])
         else:
             columns.update(f"{obj}_{v}" for v in ["pt", "eta", "phi", "mass"])
-    columns.add("Muon_bsConstrainedPt")
+    # CreateRecoP4 also reads these beyond the four-momenta.
+    columns.update(["Muon_bsConstrainedPt", "FatJet_msoftdrop"])
     if isData and global_params.get("badMET_flag_runs"):
         # Baseline.applyBadMETfilter, run downstream on a computed Central.
         columns.update(["run", "Jet_neEmEF", "Jet_chEmEF", "Flag_ecalBadCalibFilter"])

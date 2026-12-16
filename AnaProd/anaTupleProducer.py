@@ -15,7 +15,10 @@ import FLAF.Common.BaselineSelection as Baseline
 import FLAF.Common.Utilities as Utilities
 import FLAF.Common.ReportTools as ReportTools
 import FLAF.Common.triggerSel as Triggers
-from FLAF.Common.Setup import Setup
+import FLAF.Common.TriggerObjects as TriggerObjects
+import FLAF.Common.KinematicVariations as KinematicVariations
+import FLAF.Common.GenParticlePruning as GenParticlePruning
+from FLAF.Common.Setup import Setup, anaTupleParam
 from FLAF.Common.shared_mc import shared_mc_in_era_expr, shared_mc_split
 from FLAF.AnaProd.CostModel import chunk_bounds, scaled_bounds
 from Corrections.Corrections import Corrections
@@ -338,6 +341,14 @@ def createAnatuple(
             lumiFile_path = os.path.join(os.environ["ANALYSIS_PATH"], lumiFile_path)
         lumiFilter = LumiFilter(lumiFile_path)
         df = lumiFilter.filter(df)
+    if (
+        anaTupleParam(setup.global_params, "selection") is not None
+        and "applyTriggerFilter" in dataset_cfg
+    ):
+        raise RuntimeError(
+            f"Dataset {dataset_name} sets applyTriggerFilter, which anaTuple.selection replaces:"
+            " give the dataset its own rule in anaTuple.selection.apply instead."
+        )
     applyTriggerFilter = dataset_cfg.get("applyTriggerFilter", True)
     df = df.Define("period", f"static_cast<int>(Period::{era})")
     df = df.Define(
@@ -368,6 +379,26 @@ def createAnatuple(
             setup.global_params["nano_version"]
         ]
         df, syst_dict = corrections.applyScaleUncertainties(df, ana_reco_objects)
+
+    kinematic_variations = KinematicVariations.KinematicVariations(
+        setup.global_params, setup.weights_config
+    )
+    bad_met_filter_waived = None
+    KinematicVariations.check_production_corrections(
+        kinematic_variations, corrections.to_apply
+    )
+    trigger_object_columns = []
+    trigger_objects_cfg = anaTupleParam(setup.global_params, "trigger_objects")
+    if trigger_objects_cfg is not None:
+        filter_bits = tree.GetBranch("TrigObj_filterBits")
+        if not filter_bits:
+            raise RuntimeError(f"{inFileName} has no TrigObj_filterBits branch.")
+        df, trigger_object_columns = TriggerObjects.define_trigger_objects(
+            df,
+            filter_bits.GetTitle(),
+            trigger_objects_cfg,
+            setup.global_params["nano_version"],
+        )
     df_empty = df
 
     outfile_prefix = inFile.split("/")[-1]
@@ -377,9 +408,15 @@ def createAnatuple(
     treeName = "Events"
     report["tree_name"] = treeName
     report["full_event_id_column"] = fullEventIdColumn
-    report["shift_invariant_columns"] = setup.global_params.get(
-        "anaTuple_shift_invariant_columns", []
+    report["shift_invariant_columns"] = list(
+        anaTupleParam(setup.global_params, "shift_invariant_columns", [])
     )
+    if trigger_objects_cfg is not None:
+        # The same trigger objects in every variation: stored once, in the central tree.
+        types, _ = TriggerObjects.trigger_object_config(trigger_objects_cfg)
+        report["shift_invariant_columns"].append(
+            TriggerObjects.shift_invariant_pattern(types)
+        )
     outfilesNames = [outFileName]
     handles_to_run.append(
         df.Snapshot(treeName, outFileName, [fullEventIdColumn], snapshotOptions)
@@ -396,7 +433,11 @@ def createAnatuple(
         suffix = "" if is_central else f"_{syst_name}"
         if len(suffix) and not store_noncentral:
             continue
-        columns_to_save = anaTupleDef.getDefaultColumnsToSave(isData) + gen_columns
+        columns_to_save = (
+            anaTupleDef.getDefaultColumnsToSave(isData)
+            + gen_columns
+            + trigger_object_columns
+        )
         dfw = Utilities.DataFrameWrapper(df_empty, columns_to_save)
         dfw.Apply(
             Baseline.SelectRecoP4,
@@ -406,12 +447,19 @@ def createAnatuple(
         )
         # https://twiki.cern.ch/twiki/bin/view/CMS/MissingETOptionalFilters#Analysis_Recommendations_for_any
         if "MET_flags" in setup.global_params:
-            dfw.Apply(
-                Baseline.applyMETFlags,
-                setup.global_params["MET_flags"],
-                setup.global_params.get("badMET_flag_runs", []),
-                isData,
-            )
+            MET_flags = setup.global_params["MET_flags"]
+            badMET_flag_runs = setup.global_params.get("badMET_flag_runs", [])
+            if (
+                isData
+                and badMET_flag_runs
+                and kinematic_variations.is_computed(central)
+            ):
+                # The bad-MET filter reads the corrected jets and MET: it runs downstream on the
+                # computed Central (Baseline.applyBadMETfilter). Here its runs pass.
+                MET_flags = Baseline.waiveBadMETflag(MET_flags, badMET_flag_runs)
+                bad_met_filter_waived = list(badMET_flag_runs)
+                badMET_flag_runs = []
+            dfw.Apply(Baseline.applyMETFlags, MET_flags, badMET_flag_runs, isData)
 
         anaTupleDef.addAllVariables(
             dfw,
@@ -457,6 +505,14 @@ def createAnatuple(
             branch_name = f"{leg_name}_legType"
             if branch_name in dfw.colToSave:
                 dfw.Redefine(branch_name, f"static_cast<int>({branch_name})")
+        gen_particle_rules = anaTupleParam(setup.global_params, "gen_particles")
+        if gen_particle_rules is not None and not isData:
+            # Only the stored GenPart columns: what this job computed from GenPart saw all of it.
+            dfw.df = GenParticlePruning.prune(
+                dfw.df,
+                gen_particle_rules,
+                GenParticlePruning.affected_columns(dfw.colToSave),
+            )
         varToSave = Utilities.ListToVector(dfw.colToSave)
         outfile_prefix = inFile.split("/")[-1]
         outfile_prefix = outfile_prefix.split(".")[0]
@@ -512,6 +568,33 @@ def createAnatuple(
                         )
                     )
 
+    # What the kinematic variations of this file are made of, for the stages that compute others
+    # downstream. Written into the central output only: the fuse step renames the non-tree
+    # objects of the other outputs.
+    variation_record = None
+    central_output = None
+    if "kinematic_variations" in setup.global_params:
+        variation_record = KinematicVariations.record_json(
+            {
+                "kinematic_corrections": corrections.kinematicRecord(),
+                "stored_variations": sorted(
+                    f"{output['unc_source']}__{output['unc_scale']}"
+                    for output in report["output_files"]
+                    if output["unc_source"] != central
+                ),
+                # Runs of the data bad-MET filter left to a downstream computed Central.
+                "bad_met_filter_waived": bad_met_filter_waived,
+            }
+        )
+        central_outputs = [
+            output["file_name"]
+            for output in report["output_files"]
+            if output["unc_source"] == central
+        ]
+        if len(central_outputs) != 1:
+            raise RuntimeError(f"Expected one central output, got {central_outputs}.")
+        central_output = central_outputs[0]
+
     hist_time = ROOT.TH1D(f"time", f"time", 1, 0, 1)
     end_time = datetime.datetime.now()
     hist_time.SetBinContent(1, (end_time - start_time).total_seconds())
@@ -523,6 +606,12 @@ def createAnatuple(
         outputRootFile.WriteTObject(rep, f"Report", "Overwrite")
         if index == 0:
             outputRootFile.WriteTObject(hist_time, f"runtime", "Overwrite")
+        if fileName == central_output:
+            outputRootFile.WriteTObject(
+                ROOT.TNamed(KinematicVariations.RECORD_NAME, variation_record),
+                KinematicVariations.RECORD_NAME,
+                "Overwrite",
+            )
         outputRootFile.Close()
         # if print_cutflow:
         #     report.Print()

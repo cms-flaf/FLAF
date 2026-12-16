@@ -11,8 +11,9 @@ if __name__ == "__main__":
     sys.path.append(os.environ["ANALYSIS_PATH"])
 
 
-from FLAF.Common.Setup import Setup
+from FLAF.Common.Setup import Setup, anaTupleParam
 from FLAF.Common.TupleHelpers import copyFileContent
+from FLAF.Common.KinematicVariations import RECORD_NAME, read_record, record_json
 from Corrections.Corrections import Corrections
 from Corrections.CorrectionsCore import central, getSystName, getScales
 from FLAF.AnaProd.anaTupleProducer import DefaultAnaCacheProcessor
@@ -175,6 +176,8 @@ def mergeAnaTuples(
     compression_level=9,
 ):
 
+    # Before the event loops: the inputs of one merge must come from one production.
+    variation_record = checkVariationRecords(input_roots)
     snapshot_options = ROOT.RDF.RSnapshotOptions()
     snapshot_options.fOverwriteIfExists = False
     snapshot_options.fLazy = False
@@ -246,7 +249,7 @@ def mergeAnaTuples(
     # `base` block is built from are read here and never again, so an analysis can ask for
     # them to be left out. Empty by default, so nothing changes for an analysis that does
     # not set it.
-    drop_column_patterns = setup.global_params.get("anaTupleMerge_drop_columns", [])
+    drop_column_patterns = anaTupleParam(setup.global_params, "merge_drop_columns", [])
 
     era = setup.global_params["era"]
     foreign_count = None
@@ -324,6 +327,44 @@ def mergeAnaTuples(
         copyHistograms=True,
         appendIfExists=True,
     )
+    writeVariationRecord(variation_record, root_outputs)
+
+
+def checkVariationRecords(input_roots):
+    """The variation_config record of the inputs, which must be the same in all of them; None
+    for inputs without it (anaTuples made before it existed). The payload paths may differ:
+    every job of a production has its own ANALYSIS_PATH.
+    """
+    records = {file_name: read_record(file_name) for file_name in input_roots}
+    reference = records[input_roots[0]]
+
+    def key(record):
+        return None if record is None else Corrections.kinematicRecordKey(record)
+
+    differing = [
+        name for name, record in records.items() if key(record) != key(reference)
+    ]
+    if differing:
+        raise RuntimeError(
+            f"The {RECORD_NAME} record of {differing} differs from the one of "
+            f"{input_roots[0]}: the inputs of one merge come from different productions."
+        )
+    return reference
+
+
+def writeVariationRecord(record, root_outputs):
+    if record is None:
+        return
+    for output in root_outputs:
+        output_file = ROOT.TFile.Open(output, "UPDATE")
+        try:
+            output_file.WriteTObject(
+                ROOT.TNamed(RECORD_NAME, record_json(record)),
+                RECORD_NAME,
+                "Overwrite",
+            )
+        finally:
+            output_file.Close()
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ ROOT.EnableThreadSafety()
 from FLAF.Common.Utilities import DeclareHeader
 from FLAF.RunKit.run_tools import hadd_parallel
 import FLAF.Common.Utilities as Utilities
+import FLAF.Common.KinematicVariations as Variations
 from FLAF.Common.Setup import Setup
 from FLAF.Common.TupleHelpers import writeTree
 from Corrections.Corrections import Corrections
@@ -25,6 +26,13 @@ import FLAF.Common.BaselineSelection as Baseline
 from Corrections.CorrectionsCore import getScales, central
 
 defaultColToSave = ["FullEventId"]
+
+
+# The input row of each event a producer sees (the dataframe's entry number, which filters keep).
+INPUT_ROW = "__flafInputRow"
+# FullEventId of a cache row no producer computed: never a real FullEventId in practice (that would
+# need both crc16 hashes 0xFFFF and entry 2^32-1).
+UNFILLED_EVENT_ID = np.iinfo(np.uint64).max
 
 
 def check_columns(expected_columns, columns_to_save, available_columns):
@@ -63,6 +71,8 @@ def run_producer(
         vars_to_save = list(producer.vars_to_save)
         if "FullEventId" not in vars_to_save:
             vars_to_save.append("FullEventId")
+        if save_as == "root":
+            vars_to_save.append(INPUT_ROW)
         n_orig = dfw.df.Count()
         dfw.df.Snapshot(
             f"tmp", os.path.join(workingDir, "tmp.root"), vars_to_save, snapshotOptions
@@ -85,13 +95,17 @@ def run_producer(
             elif save_as == "json":
                 with open(outFileName, "w") as f:
                     json.dump({}, f, indent=4)
-            return
+            return np.array([], dtype=np.int64)
         final_array = None
         final_dict = None
+        input_rows = []
         uproot_stepsize = producer_config.get("uproot_stepsize", "100MB")
         for array in uproot.iterate(
             f"{os.path.join(workingDir, 'tmp.root')}:tmp", step_size=uproot_stepsize
         ):  # For DNN 50MB translates to ~300_000 events
+            if save_as == "root":
+                input_rows.append(ak.to_numpy(array[INPUT_ROW]).astype(np.int64))
+                array = array[[f for f in array.fields if f != INPUT_ROW]]
             new_array = producer.run(array)
             if save_as == "root":
                 if len(new_array["FullEventId"]) != len(array["FullEventId"]):
@@ -124,16 +138,72 @@ def run_producer(
         n_orig = dfw.df.Count()
         dfw = producer.run(dfw)
         n_final = dfw.df.Count()
+        # Filled in the snapshot's event loop.
+        if save_as == "root":
+            rows_taken = dfw.df.Take["ULong64_t"](INPUT_ROW)
         check_columns(expected_columns, dfw.colToSave, dfw.df.GetColumnNames())
         varToSave = Utilities.ListToVector(dfw.colToSave)
         dfw.df.Snapshot(treeName, outFileName, varToSave, snapshotOptions)
         n_orig = n_orig.GetValue()
         n_final = n_final.GetValue()
+        if save_as == "root":
+            input_rows = [np.array(rows_taken.GetValue(), dtype=np.int64)]
     if save_as == "root" and n_orig != n_final:
         # json doesn't save tree => cannot calculate n_final
         raise Exception(
             f"Mismatch in number of events before and after producer {n_orig} != {n_final}"
         )
+    if save_as == "root":
+        return (
+            np.concatenate(input_rows) if input_rows else np.array([], dtype=np.int64)
+        )
+
+
+def align_to_input_rows(cache_file, tree_name, in_file, input_tree, rows, compression):
+    """Rewrite the cache tree with one row per input event, in the input's order: a producer runs
+    on the events the analysis selects (histTupleDef.GetDfw), while a cache is matched to its
+    anaTuple by row (Utilities.CreateDataFrame). `rows` are the input rows of the cache rows, in
+    the cache's order; `input_tree` of `in_file` is the anaTuple tree the variation comes from. A
+    row no producer computed gets FullEventId UNFILLED_EVENT_ID, which HistTupleProducer refuses
+    for a selected event, and NaN (floating point), -1 (integer) or false.
+    """
+    with uproot.open(in_file) as f:
+        n_input = f[input_tree].num_entries
+        if len(rows) == n_input and np.array_equal(rows, np.arange(n_input)):
+            return
+        input_ids = f[input_tree]["FullEventId"].array(library="np")
+    with uproot.open(cache_file) as f:
+        arrays = f[tree_name].arrays(library="np")
+    if (
+        len(rows) != len(arrays["FullEventId"])
+        or len(np.unique(rows)) != len(rows)
+        or (len(rows) > 0 and rows.max() >= n_input)
+        or not np.array_equal(arrays["FullEventId"], input_ids[rows])
+    ):
+        raise RuntimeError(
+            f"{cache_file}:{tree_name}: its rows do not match the input rows the producer read."
+        )
+    aligned = {"FullEventId": np.full(n_input, UNFILLED_EVENT_ID, dtype=np.uint64)}
+    aligned["FullEventId"][rows] = input_ids[rows]
+    for name, values in arrays.items():
+        if name == "FullEventId":
+            continue
+        if values.dtype == np.bool_:
+            fill = False
+        elif np.issubdtype(values.dtype, np.floating):
+            fill = np.nan
+        elif np.issubdtype(values.dtype, np.signedinteger):
+            fill = -1
+        else:
+            raise RuntimeError(
+                f"{cache_file}:{tree_name}: column {name} ({values.dtype}) cannot be aligned to "
+                "the input rows: only flat floating-point, signed integer and boolean columns."
+            )
+        column = np.full(n_input, fill, dtype=values.dtype)
+        column[rows] = values
+        aligned[name] = column
+    with uproot.recreate(cache_file, compression=compression) as f:
+        writeTree(f, tree_name, aligned)
 
 
 def createAnalysisCache(
@@ -158,11 +228,30 @@ def createAnalysisCache(
     isData = dataset_name == "data"
 
     stage = "AnalysisCache"
-    corrections = Utilities.CreateCorrections(setup, dataset_name, stage=stage)
+    variations = Variations.KinematicVariations(setup.global_params, unc_cfg_dict)
     scale_uncertainties = set()
     if setup.global_params["compute_unc_variations"]:
         scale_uncertainties.update(unc_cfg_dict["shape"].keys())
     print("Scale uncertainties to consider:", scale_uncertainties)
+    all_variations = [
+        (unc_source, unc_scale)
+        for unc_source in [central] + list(scale_uncertainties)
+        for unc_scale in getScales(unc_source)
+    ]
+    computed = [v for v in all_variations if variations.is_computed(v[0])]
+    stored = [v for v in all_variations if not variations.is_computed(v[0])]
+    Variations.check_kinematic_corrections(variations, setup.global_params, stage)
+    corrections = Utilities.CreateCorrections(setup, dataset_name, stage=stage)
+    interface = None
+    if computed:
+        interface = variations.interface_module()
+        if stored:
+            # Values computed here and values taken from the file go into one cache.
+            Variations.check_record(
+                Variations.read_record(inFileName),
+                corrections.kinematicRecord(),
+                inFileName,
+            )
 
     producer_config = setup.global_params["payload_producers"][producer_to_run]
     producers_module_name = producer_config["producers_module_name"]
@@ -182,13 +271,42 @@ def createAnalysisCache(
     centralTree = None
     centralCaches = None
     allRootFiles = {}
-    for unc_source in [central] + list(scale_uncertainties):
-        for unc_scale in getScales(unc_source):
-            print(f"Processing events for: {unc_source} {unc_scale}")
-            isCentral = unc_source == central
-            fullTreeName = (
-                treeName if isCentral else f"Events__{unc_source}__{unc_scale}"
+    if computed and stored and stored[0][0] != central:
+        # The shifted trees read their deltas against the central tree of the file.
+        _, _, centralTree, centralCaches = Utilities.CreateDataFrame(
+            treeName=treeName,
+            fileName=inFileName,
+            caches=cacheFileNames,
+            files=allRootFiles,
+            central=central,
+            filter_valid=False,
+        )
+    for unc_source, unc_scale in all_variations:
+        print(f"Processing events for: {unc_source} {unc_scale}")
+        isCentral = unc_source == central
+        is_computed = variations.is_computed(unc_source)
+        fullTreeName = treeName if isCentral else f"Events__{unc_source}__{unc_scale}"
+        if is_computed:
+            # From the central tree, with the caches made for this variation, through file
+            # handles of its own: ROOT gives the same tree object to every reader of one
+            # handle, and the caches of all variations would attach to it. The handles stay
+            # open until the producer of this variation has run.
+            variation_files = {}
+            df_orig, df, tree, cacheTrees = Utilities.CreateDataFrame(
+                treeName=treeName,
+                fileName=inFileName,
+                caches=cacheFileNames,
+                files=variation_files,
+                central=central,
+                filter_valid=False,
+                cacheTreeName=fullTreeName,
             )
+        else:
+            if variations.compute and not Utilities.HasTree(inFileName, fullTreeName):
+                raise RuntimeError(
+                    f"Source {unc_source} is neither stored in {inFileName} nor listed "
+                    "in kinematic_variations.compute."
+                )
             df_orig, df, tree, cacheTrees = Utilities.CreateDataFrame(
                 treeName=fullTreeName,
                 fileName=inFileName,
@@ -199,67 +317,101 @@ def createAnalysisCache(
                 central=central,
                 filter_valid=False,
             )
-            if isCentral:
+        if isCentral:
+            if not is_computed:
                 centralTree = tree
                 centralCaches = cacheTrees
-                foreign_count = Utilities.book_era_check(df, setup.global_params["era"])
-            ROOT.RDF.Experimental.AddProgressBar(df_orig)
-
-            if saveAs == "root":
-                getDfw_kwargs = {}
-                signature = inspect.signature(histTupleDef.GetDfw)
-                if "stage" in signature.parameters:
-                    getDfw_kwargs["stage"] = stage
-                dfw = histTupleDef.GetDfw(
-                    df, setup, dataset_name, corrections=corrections, **getDfw_kwargs
-                )
-                dfw.corrections = corrections
-                # dfw = Utilities.DataFrameWrapper(df, defaultColToSave)
-                tmp_fileName = os.path.join(workingDir, f"{fullTreeName}.root")
-            elif saveAs == "json":
-                if hasattr(producer, "create_dfw"):
-                    dfw = producer.create_dfw(
-                        df=df,
-                        dataset_name=dataset_name,
-                        histTupleDef=histTupleDef,
-                        isData=isData,
-                        setup=setup,
-                        uncName=unc_source,
-                        uncScale=unc_scale,
-                        unc_cfg_dict=unc_cfg_dict,
-                        final_weight_name=f"weight_{unc_source}_{unc_scale}",
-                        df_is_central=isCentral,
-                        corrections=corrections,
+            foreign_count = Utilities.book_era_check(df, setup.global_params["era"])
+        ROOT.RDF.Experimental.AddProgressBar(df_orig)
+        if interface is not None:
+            if is_computed:
+                if hasattr(interface, "input_columns"):
+                    Variations.check_input_columns(
+                        df,
+                        interface.input_columns(
+                            corrections=corrections, setup=setup, isData=isData
+                        ),
+                        inFileName,
                     )
+                if hasattr(interface, "prepare"):
+                    df = interface.prepare(
+                        df, corrections=corrections, setup=setup, isData=isData
+                    )
+            df = interface.apply(
+                df,
+                unc_source,
+                unc_scale,
+                computed=is_computed,
+                corrections=corrections,
+                setup=setup,
+                isData=isData,
+            )
 
-                tmp_fileName = os.path.join(
-                    workingDir,
-                    (
-                        f"{central}.json"
-                        if isCentral
-                        else f"{unc_source}_{unc_scale}.json"
-                    ),
-                )
-            else:
-                raise NotImplementedError(f"Unsupported output format `{saveAs}`.")
-
-            run_producer(
-                producer,
-                dfw,
+        if saveAs == "root":
+            getDfw_kwargs = {}
+            signature = inspect.signature(histTupleDef.GetDfw)
+            if "stage" in signature.parameters:
+                getDfw_kwargs["stage"] = stage
+            # The input row of each event: the producer sees only the events GetDfw selects.
+            dfw = histTupleDef.GetDfw(
+                df.Define(INPUT_ROW, "rdfentry_"),
                 setup,
                 dataset_name,
-                producer_config,
+                corrections=corrections,
+                **getDfw_kwargs,
+            )
+            dfw.corrections = corrections
+            # dfw = Utilities.DataFrameWrapper(df, defaultColToSave)
+            tmp_fileName = os.path.join(workingDir, f"{fullTreeName}.root")
+        elif saveAs == "json":
+            if hasattr(producer, "create_dfw"):
+                dfw = producer.create_dfw(
+                    df=df,
+                    dataset_name=dataset_name,
+                    histTupleDef=histTupleDef,
+                    isData=isData,
+                    setup=setup,
+                    uncName=unc_source,
+                    uncScale=unc_scale,
+                    unc_cfg_dict=unc_cfg_dict,
+                    final_weight_name=f"weight_{unc_source}_{unc_scale}",
+                    df_is_central=isCentral,
+                    corrections=corrections,
+                )
+
+            tmp_fileName = os.path.join(
+                workingDir,
+                (f"{central}.json" if isCentral else f"{unc_source}_{unc_scale}.json"),
+            )
+        else:
+            raise NotImplementedError(f"Unsupported output format `{saveAs}`.")
+
+        input_rows = run_producer(
+            producer,
+            dfw,
+            setup,
+            dataset_name,
+            producer_config,
+            tmp_fileName,
+            fullTreeName,
+            snapshotOptions,
+            uprootCompression,
+            workingDir,
+        )
+        if saveAs == "root":
+            # The anaTuple tree this variation is computed from (central) or read from.
+            input_tree = treeName if is_computed else fullTreeName
+            align_to_input_rows(
                 tmp_fileName,
                 fullTreeName,
-                snapshotOptions,
+                inFileName,
+                input_tree,
+                input_rows,
                 uprootCompression,
-                workingDir,
             )
-            tmp_fileNames.append(tmp_fileName)
-            if isCentral:
-                Utilities.check_era(
-                    foreign_count, setup.global_params["era"], inFileName
-                )
+        tmp_fileNames.append(tmp_fileName)
+        if isCentral:
+            Utilities.check_era(foreign_count, setup.global_params["era"], inFileName)
 
     return tmp_fileNames
 

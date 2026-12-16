@@ -21,8 +21,9 @@ group passes, in every tree and every b-tag variation of the sample:
 One top bin per group serves all trees and variations, so that up/down differences never come
 from different cell boundaries. The cap does not go below `min_cap`. A cell below `min_cap` that
 fails on its own cannot be fixed by merging the top and is ignored when choosing the cap. If no
-cap down to `min_cap` passes, the whole group gets one factor (all its bins merged). A cell that
-still fails after this gets the factor 1 in all trees and variations (`factor_one` in the record).
+cap down to `min_cap` passes, the whole group gets one factor (all its bins merged). A cell whose
+factor is still outside `guard` after this gets the factor 1 in all trees and variations
+(`factor_one` in the record). A cell that only fails the precision check keeps its factor.
 
 The factor of a merged cell is written under every original key, so the consumer of the factors
 needs no change. Cells that are not merged get exactly the factor of the plain per-cell
@@ -273,10 +274,11 @@ def compute_norm_factors(agg, bin_names, dynamic_cap_cfg=None):
             )
         cfg = DynamicCapConfig(dynamic_cap_cfg)
         groups = parse_bins(bin_names)
+        guard_only = DynamicCapConfig({"guard": [cfg.lo, cfg.hi]})
         caps, records = {}, {}
         for group, entries in groups.items():
             caps[group], records[group] = choose_cap(agg, entries, cfg)
-            failures = _failures(agg, entries, caps[group], cfg)
+            failures = _failures(agg, entries, caps[group], guard_only)
             records[group]["factor_one"] = sorted(
                 {label for _, _, label, _, _ in failures}
             )

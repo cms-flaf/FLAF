@@ -213,6 +213,17 @@ class TestDynamicCap(unittest.TestCase):
                 one = "_muMu_" in key or key.endswith("_eMu_2")
                 self.assertEqual(f, 1 if one else plain[tree][key], key)
 
+    def test_precision_loss_keeps_the_factor(self):
+        cells = all_dense()
+        # below min_cap, f = 1 / 1.5, N_eff(S1)/N_eff(S0) = 0.1
+        cells["eMu_2"] = [(1.0, 0.0)] * 9 + [(1.0, 15.0)]
+        res = bsn.compute_norm_factors(
+            {"Central": tree_sums(cells, ("Central",))}, BINS, CFG
+        )
+        rec = res[bsn.DYNAMIC_CAP_KEY]["groups"]["eMu"]
+        self.assertEqual(rec["factor_one"], [])
+        self.assertAlmostEqual(res["Central"]["norm_Central_eMu_2"], 1 / 1.5)
+
     def test_missing_squares_is_an_error(self):
         agg = {"Central": tree_sums(all_dense())}
         old_style = {k: v for k, v in agg["Central"].items() if "SF2_" not in k}

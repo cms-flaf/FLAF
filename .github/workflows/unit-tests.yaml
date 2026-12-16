@@ -2,9 +2,8 @@ name: Unit Tests
 
 on:
   pull_request:
-    branches: [ "main" ]
   push:
-    branches: [ "main" ]
+    branches-ignore: [ "gh-pages" ]
   # The analyses run their own test/ through this workflow (.github/workflows/unit-tests.yaml).
   workflow_call:
 

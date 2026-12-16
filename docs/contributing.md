@@ -221,10 +221,10 @@ lists the deselected test files with their markers and every test file that ran 
 
 On the pull request:
 
-1. The GitHub Actions checks run automatically: repository sanity on every PR, formatting on PRs
-   to `main` in every repo, the unit tests on PRs to `main` in FLAF and the analyses, `test-setup-loading` on analysis PRs to `main`, the cross-section and
-   dataset checks on FLAF PRs to `main` that change those files, and the docs build when the docs
-   change — see
+1. The GitHub Actions checks run automatically on PRs into any branch: repository sanity and
+   formatting in every repo, the unit tests in FLAF and the analyses, `test-setup-loading` in the
+   analyses, the cross-section and dataset checks on FLAF PRs that change those files, and the docs
+   build when the docs change — see
    [GitHub Actions](ci/github-actions.md).
 2. For a real physics check, a member of the `cms-flaf` GitHub organisation triggers the full
    pipeline with a `@cms-flaf-bot please test` comment (if the PR changes `.github/`, only

@@ -425,10 +425,12 @@ the stage. Add `AnalysisCache` and `HistTuple` to their `stages` in `global.yaml
 A weight or recoil correction that reads reconstructed objects is not applied at the computing stage.
 Add the stage (`HistTuple`) to the `stages` of the named corrections in `global.yaml`.
 
-### `Selected events have no computed cache row in …: the cache was made for another selection`
+### `Selected events have no computed cache row in …: the cache was made for another selection or another anaTuple`
 `AnalysisCacheTask` ran its producer on the events the analysis selected then, and the selection
 of this `HistTupleProducerTask` keeps more events (other channels, looser cuts, a changed
-`GetDfw`). Produce the AnalysisCache again (a new version) with the current selection.
+`GetDfw`, or a selection that depends on a correction applied at `HistTuple` but not at
+`AnalysisCache`), or the cache belongs to another anaTuple with as many rows. Produce the
+AnalysisCache again (a new version) with the current selection.
 
 ### `Cache … has N rows, … has M`
 A cache is matched to its anaTuple by row number. The cache belongs to another anaTuple file or was

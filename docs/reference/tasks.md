@@ -374,7 +374,7 @@ a computed source, the producer makes one dataframe per variation from the centr
 A cache tree has one row per event of the anaTuple tree it belongs to, in its order, since a cache
 is matched to its anaTuple by row. The producer runs on the events the analysis's `GetDfw` selects;
 the other rows get `FullEventId` 2^64−1 and NaN (floating point), -1 (integer) or false, and a
-cache column must be a flat number or boolean. A cache is therefore valid for the selection it was
+cache column must be a flat floating-point, signed integer or boolean column. A cache is therefore valid for the selection it was
 made with: `HistTupleProducerTask` stops if it selects an event whose cache row was not computed.
 
 - **Parameter:** `--producer-to-run` (which payload producer to run; required).

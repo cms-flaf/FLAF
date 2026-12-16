@@ -199,10 +199,18 @@ class AlignToInputRows(unittest.TestCase):
             writeTree(f, "Events", data)
 
     def align(self, input_ids, rows):
+        from FLAF.Common.TupleHelpers import writeTree
+
+        input_file = os.path.join(self.tmp.name, "anaTuple.root")
+        with uproot.recreate(input_file) as f:
+            writeTree(
+                f, "Events", {"FullEventId": np.asarray(input_ids, dtype=np.uint64)}
+            )
         AnalysisCacheProducer.align_to_input_rows(
             self.file,
             "Events",
-            np.asarray(input_ids, dtype=np.uint64),
+            input_file,
+            "Events",
             np.asarray(rows, dtype=np.int64),
             uproot.LZMA(9),
         )

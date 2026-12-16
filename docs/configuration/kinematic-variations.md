@@ -72,7 +72,7 @@ central tree and must have the same number of rows.
   event of the anaTuple tree the variation comes from, in its order, so that it matches the anaTuple
   by row. Events outside the selection get `FullEventId` 2^64−1 and NaN (floating point), -1
   (integer) or false; `HistTupleProducer` stops if it selects such an event (a cache made for
-  another selection). Caches are written with LZMA level 9, so the filled rows take little space.
+  another selection). Caches are written with LZMA level 9, so the unfilled rows take little space.
 - Corrections that read reconstructed objects (weights, the bosonic recoil) have to be applied at
   `HistTuple`, since nothing computed them at production.
 - Sources that are not computed are read from the file. If the job mixes computed and stored values,

@@ -30,8 +30,8 @@ defaultColToSave = ["FullEventId"]
 
 # The input row of each event a producer sees (the dataframe's entry number, which filters keep).
 INPUT_ROW = "__flafInputRow"
-# FullEventId of a cache row no producer computed: above every real FullEventId, whose low 32 bits
-# are an entry number.
+# FullEventId of a cache row no producer computed: never a real FullEventId in practice (that would
+# need both crc16 hashes 0xFFFF and entry 2^32-1).
 UNFILLED_EVENT_ID = np.iinfo(np.uint64).max
 
 
@@ -139,13 +139,15 @@ def run_producer(
         dfw = producer.run(dfw)
         n_final = dfw.df.Count()
         # Filled in the snapshot's event loop.
-        rows_taken = dfw.df.Take["ULong64_t"](INPUT_ROW)
+        if save_as == "root":
+            rows_taken = dfw.df.Take["ULong64_t"](INPUT_ROW)
         check_columns(expected_columns, dfw.colToSave, dfw.df.GetColumnNames())
         varToSave = Utilities.ListToVector(dfw.colToSave)
         dfw.df.Snapshot(treeName, outFileName, varToSave, snapshotOptions)
         n_orig = n_orig.GetValue()
         n_final = n_final.GetValue()
-        input_rows = [np.array(rows_taken.GetValue(), dtype=np.int64)]
+        if save_as == "root":
+            input_rows = [np.array(rows_taken.GetValue(), dtype=np.int64)]
     if save_as == "root" and n_orig != n_final:
         # json doesn't save tree => cannot calculate n_final
         raise Exception(
@@ -157,16 +159,19 @@ def run_producer(
         )
 
 
-def align_to_input_rows(cache_file, tree_name, input_ids, rows, compression):
+def align_to_input_rows(cache_file, tree_name, in_file, input_tree, rows, compression):
     """Rewrite the cache tree with one row per input event, in the input's order: a producer runs
     on the events the analysis selects (histTupleDef.GetDfw), while a cache is matched to its
     anaTuple by row (Utilities.CreateDataFrame). `rows` are the input rows of the cache rows, in
-    the cache's order. A row no producer computed gets FullEventId UNFILLED_EVENT_ID, which
-    HistTupleProducer refuses for a selected event, and NaN (floating point), -1 (integer) or false.
+    the cache's order; `input_tree` of `in_file` is the anaTuple tree the variation comes from. A
+    row no producer computed gets FullEventId UNFILLED_EVENT_ID, which HistTupleProducer refuses
+    for a selected event, and NaN (floating point), -1 (integer) or false.
     """
-    n_input = len(input_ids)
-    if len(rows) == n_input and np.array_equal(rows, np.arange(n_input)):
-        return
+    with uproot.open(in_file) as f:
+        n_input = f[input_tree].num_entries
+        if len(rows) == n_input and np.array_equal(rows, np.arange(n_input)):
+            return
+        input_ids = f[input_tree]["FullEventId"].array(library="np")
     with uproot.open(cache_file) as f:
         arrays = f[tree_name].arrays(library="np")
     if (
@@ -237,8 +242,6 @@ def createAnalysisCache(
     stored = [v for v in all_variations if not variations.is_computed(v[0])]
     Variations.check_kinematic_corrections(variations, setup.global_params, stage)
     corrections = Utilities.CreateCorrections(setup, dataset_name, stage=stage)
-    # FullEventId of the rows of each input tree, read once.
-    input_ids = {}
     interface = None
     if computed:
         interface = variations.interface_module()
@@ -398,15 +401,11 @@ def createAnalysisCache(
         if saveAs == "root":
             # The anaTuple tree this variation is computed from (central) or read from.
             input_tree = treeName if is_computed else fullTreeName
-            if input_tree not in input_ids:
-                with uproot.open(inFileName) as f:
-                    input_ids[input_tree] = f[input_tree]["FullEventId"].array(
-                        library="np"
-                    )
             align_to_input_rows(
                 tmp_fileName,
                 fullTreeName,
-                input_ids[input_tree],
+                inFileName,
+                input_tree,
                 input_rows,
                 uprootCompression,
             )

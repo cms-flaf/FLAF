@@ -256,7 +256,11 @@ class CreateHistTuple(unittest.TestCase):
             self.run_histtuple(["JES"], record=None)
 
     def test_unfilled_cache_row_of_a_selected_event_raises(self):
-        for compute, tree in [(None, "Events"), (["JES"], "Events__JES__Up")]:
+        for compute, tree in [
+            (None, "Events"),
+            (None, "Events__JES__Up"),
+            (["JES"], "Events__JES__Up"),
+        ]:
             with self.subTest(compute=compute):
                 with self.assertRaisesRegex(RuntimeError, "no computed cache row"):
                     self.run_histtuple(compute, unfilled_rows={tree: [3]})

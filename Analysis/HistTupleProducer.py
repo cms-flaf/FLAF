@@ -236,8 +236,8 @@ def createHistTuple(
             )
             dfw.colToSave.append(desc["weight"])
 
-        # A selected event must have a cache row its producer computed: AnalysisCacheProducer
-        # gives the others FullEventId UNFILLED_EVENT_ID (a cache made for another selection).
+        # A selected event must have a cache row its producer computed for this event:
+        # AnalysisCacheProducer gives the others FullEventId UNFILLED_EVENT_ID.
         for cacheName in cacheFileNames:
             alias = (
                 Utilities.VariationCacheAlias(cacheName, unc_source, unc_scale)
@@ -372,7 +372,7 @@ def createHistTuple(
     if unfilled:
         raise RuntimeError(
             f"Selected events have no computed cache row in {', '.join(unfilled)}: the cache was "
-            "made for another selection. Produce the AnalysisCache again."
+            "made for another selection or another anaTuple. Produce the AnalysisCache again."
         )
     Utilities.check_era(foreign_count, setup.global_params["era"], inFileName)
 

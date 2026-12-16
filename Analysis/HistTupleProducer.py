@@ -165,6 +165,7 @@ def createHistTuple(
 
     snaps = []
     tmp_fileNames = []
+    unfilled_counts = []
     foreign_count = None
 
     def apply_event_selection(df):
@@ -176,7 +177,7 @@ def createHistTuple(
             )
         return df
 
-    def book(df, unc_source, unc_scale):
+    def book(df, unc_source, unc_scale, computed_here=False):
         """Today's HistTuple body for one variation, from the dataframe that describes it to
         its lazy or immediate snapshot."""
         isCentral = unc_source == central
@@ -234,6 +235,21 @@ def createHistTuple(
                 corrections=corrections,
             )
             dfw.colToSave.append(desc["weight"])
+
+        # A selected event must have a cache row its producer computed: AnalysisCacheProducer
+        # gives the others FullEventId UNFILLED_EVENT_ID (a cache made for another selection).
+        for cacheName in cacheFileNames:
+            alias = (
+                Utilities.VariationCacheAlias(cacheName, unc_source, unc_scale)
+                if computed_here
+                else cacheName
+            )
+            unfilled_counts.append(
+                (
+                    f"{cacheFileNames[cacheName]}:{fullTreeName}",
+                    dfw.df.Filter(f"{alias}.FullEventId != FullEventId").Count(),
+                )
+            )
 
         print("Defining binned columns")
         for var in flatten_vars:
@@ -347,10 +363,17 @@ def createHistTuple(
                 # Waived at production for a Central computed here (anaTupleProducer).
                 df = Baseline.applyBadMETfilter(df, badMET_flag_runs, isData)
                 df = df.Filter("Flag_ecalBadCalibFilter", "bad-MET filter")
-            book(df, unc_source, unc_scale)
+            book(df, unc_source, unc_scale, computed_here=True)
 
     if snapshotOptions.fLazy == True:
         ROOT.RDF.RunGraphs(snaps)
+    unfilled = [(cache, n.GetValue()) for cache, n in unfilled_counts]
+    unfilled = [f"{cache} ({n} events)" for cache, n in unfilled if n > 0]
+    if unfilled:
+        raise RuntimeError(
+            f"Selected events have no computed cache row in {', '.join(unfilled)}: the cache was "
+            "made for another selection. Produce the AnalysisCache again."
+        )
     Utilities.check_era(foreign_count, setup.global_params["era"], inFileName)
 
     return tmp_fileNames

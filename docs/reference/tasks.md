@@ -371,9 +371,16 @@ For MC the task writes a cache tree per variation (`Events__<source>__<Up|Down>`
 `store_noncentral` is set or `kinematic_variations.compute` lists a source other than Central. For
 a computed source, the producer makes one dataframe per variation from the central tree.
 
+A cache tree has one row per event of the anaTuple tree it belongs to, in its order, since a cache
+is matched to its anaTuple by row. The producer runs on the events the analysis's `GetDfw` selects;
+the other rows get `FullEventId` 2^64−1 and NaN (floating point), -1 (integer) or false, and a
+cache column must be a flat number or boolean. A cache is therefore valid for the selection it was
+made with: `HistTupleProducerTask` stops if it selects an event whose cache row was not computed.
+
 - **Parameter:** `--producer-to-run` (which payload producer to run; required).
 - **Caveat:** on a cold cache this can be **time-consuming** (≈ 1 h per branch). Reuse it across
-  runs via a [per-task version override](../workflow/arguments.md#per-task-version-overrides).
+  runs via a [per-task version override](../workflow/arguments.md#per-task-version-overrides), as
+  long as the selection in `GetDfw` (channels, cuts) has not changed since.
 
 ### `AnalysisCacheAggregationTask`
 Aggregates all `AnalysisCacheTask` outputs of one producer for one dataset (`data` for all data)

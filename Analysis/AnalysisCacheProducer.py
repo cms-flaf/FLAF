@@ -28,6 +28,13 @@ from Corrections.CorrectionsCore import getScales, central
 defaultColToSave = ["FullEventId"]
 
 
+# The input row of each event a producer sees (the dataframe's entry number, which filters keep).
+INPUT_ROW = "__flafInputRow"
+# FullEventId of a cache row no producer computed: above every real FullEventId, whose low 32 bits
+# are an entry number.
+UNFILLED_EVENT_ID = np.iinfo(np.uint64).max
+
+
 def check_columns(expected_columns, columns_to_save, available_columns):
     if set(expected_columns) != set(columns_to_save):
         raise Exception(
@@ -64,6 +71,8 @@ def run_producer(
         vars_to_save = list(producer.vars_to_save)
         if "FullEventId" not in vars_to_save:
             vars_to_save.append("FullEventId")
+        if save_as == "root":
+            vars_to_save.append(INPUT_ROW)
         n_orig = dfw.df.Count()
         dfw.df.Snapshot(
             f"tmp", os.path.join(workingDir, "tmp.root"), vars_to_save, snapshotOptions
@@ -86,13 +95,17 @@ def run_producer(
             elif save_as == "json":
                 with open(outFileName, "w") as f:
                     json.dump({}, f, indent=4)
-            return
+            return np.array([], dtype=np.int64)
         final_array = None
         final_dict = None
+        input_rows = []
         uproot_stepsize = producer_config.get("uproot_stepsize", "100MB")
         for array in uproot.iterate(
             f"{os.path.join(workingDir, 'tmp.root')}:tmp", step_size=uproot_stepsize
         ):  # For DNN 50MB translates to ~300_000 events
+            if save_as == "root":
+                input_rows.append(ak.to_numpy(array[INPUT_ROW]).astype(np.int64))
+                array = array[[f for f in array.fields if f != INPUT_ROW]]
             new_array = producer.run(array)
             if save_as == "root":
                 if len(new_array["FullEventId"]) != len(array["FullEventId"]):
@@ -125,16 +138,67 @@ def run_producer(
         n_orig = dfw.df.Count()
         dfw = producer.run(dfw)
         n_final = dfw.df.Count()
+        # Filled in the snapshot's event loop.
+        rows_taken = dfw.df.Take["ULong64_t"](INPUT_ROW)
         check_columns(expected_columns, dfw.colToSave, dfw.df.GetColumnNames())
         varToSave = Utilities.ListToVector(dfw.colToSave)
         dfw.df.Snapshot(treeName, outFileName, varToSave, snapshotOptions)
         n_orig = n_orig.GetValue()
         n_final = n_final.GetValue()
+        input_rows = [np.array(rows_taken.GetValue(), dtype=np.int64)]
     if save_as == "root" and n_orig != n_final:
         # json doesn't save tree => cannot calculate n_final
         raise Exception(
             f"Mismatch in number of events before and after producer {n_orig} != {n_final}"
         )
+    if save_as == "root":
+        return (
+            np.concatenate(input_rows) if input_rows else np.array([], dtype=np.int64)
+        )
+
+
+def align_to_input_rows(cache_file, tree_name, input_ids, rows, compression):
+    """Rewrite the cache tree with one row per input event, in the input's order: a producer runs
+    on the events the analysis selects (histTupleDef.GetDfw), while a cache is matched to its
+    anaTuple by row (Utilities.CreateDataFrame). `rows` are the input rows of the cache rows, in
+    the cache's order. A row no producer computed gets FullEventId UNFILLED_EVENT_ID, which
+    HistTupleProducer refuses for a selected event, and NaN (floating point), -1 (integer) or false.
+    """
+    n_input = len(input_ids)
+    if len(rows) == n_input and np.array_equal(rows, np.arange(n_input)):
+        return
+    with uproot.open(cache_file) as f:
+        arrays = f[tree_name].arrays(library="np")
+    if (
+        len(rows) != len(arrays["FullEventId"])
+        or len(np.unique(rows)) != len(rows)
+        or (len(rows) > 0 and rows.max() >= n_input)
+        or not np.array_equal(arrays["FullEventId"], input_ids[rows])
+    ):
+        raise RuntimeError(
+            f"{cache_file}:{tree_name}: its rows do not match the input rows the producer read."
+        )
+    aligned = {"FullEventId": np.full(n_input, UNFILLED_EVENT_ID, dtype=np.uint64)}
+    aligned["FullEventId"][rows] = input_ids[rows]
+    for name, values in arrays.items():
+        if name == "FullEventId":
+            continue
+        if values.dtype == np.bool_:
+            fill = False
+        elif np.issubdtype(values.dtype, np.floating):
+            fill = np.nan
+        elif np.issubdtype(values.dtype, np.signedinteger):
+            fill = -1
+        else:
+            raise RuntimeError(
+                f"{cache_file}:{tree_name}: column {name} ({values.dtype}) cannot be aligned to "
+                "the input rows: only flat floating-point, signed integer and boolean columns."
+            )
+        column = np.full(n_input, fill, dtype=values.dtype)
+        column[rows] = values
+        aligned[name] = column
+    with uproot.recreate(cache_file, compression=compression) as f:
+        writeTree(f, tree_name, aligned)
 
 
 def createAnalysisCache(
@@ -173,6 +237,8 @@ def createAnalysisCache(
     stored = [v for v in all_variations if not variations.is_computed(v[0])]
     Variations.check_kinematic_corrections(variations, setup.global_params, stage)
     corrections = Utilities.CreateCorrections(setup, dataset_name, stage=stage)
+    # FullEventId of the rows of each input tree, read once.
+    input_ids = {}
     interface = None
     if computed:
         interface = variations.interface_module()
@@ -283,8 +349,13 @@ def createAnalysisCache(
             signature = inspect.signature(histTupleDef.GetDfw)
             if "stage" in signature.parameters:
                 getDfw_kwargs["stage"] = stage
+            # The input row of each event: the producer sees only the events GetDfw selects.
             dfw = histTupleDef.GetDfw(
-                df, setup, dataset_name, corrections=corrections, **getDfw_kwargs
+                df.Define(INPUT_ROW, "rdfentry_"),
+                setup,
+                dataset_name,
+                corrections=corrections,
+                **getDfw_kwargs,
             )
             dfw.corrections = corrections
             # dfw = Utilities.DataFrameWrapper(df, defaultColToSave)
@@ -312,7 +383,7 @@ def createAnalysisCache(
         else:
             raise NotImplementedError(f"Unsupported output format `{saveAs}`.")
 
-        run_producer(
+        input_rows = run_producer(
             producer,
             dfw,
             setup,
@@ -324,6 +395,21 @@ def createAnalysisCache(
             uprootCompression,
             workingDir,
         )
+        if saveAs == "root":
+            # The anaTuple tree this variation is computed from (central) or read from.
+            input_tree = treeName if is_computed else fullTreeName
+            if input_tree not in input_ids:
+                with uproot.open(inFileName) as f:
+                    input_ids[input_tree] = f[input_tree]["FullEventId"].array(
+                        library="np"
+                    )
+            align_to_input_rows(
+                tmp_fileName,
+                fullTreeName,
+                input_ids[input_tree],
+                input_rows,
+                uprootCompression,
+            )
         tmp_fileNames.append(tmp_fileName)
         if isCentral:
             Utilities.check_era(foreign_count, setup.global_params["era"], inFileName)

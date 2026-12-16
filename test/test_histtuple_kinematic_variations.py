@@ -114,15 +114,31 @@ def write_inputs(directory, record):
             ["FullEventId", "valid", "period", "event", x_column],
             options,
         )
+        # As AnalysisCacheProducer writes a cache: one row per anaTuple row, with its FullEventId.
         df = ROOT.RDataFrame(N).Define(
             "score", f"static_cast<float>(rdfentry_ + {CACHE_OFFSET[tree]})"
         )
-        df.Snapshot(tree, cache, ["score"], options)
+        df = df.Define("FullEventId", "static_cast<ULong64_t>(rdfentry_)")
+        df.Snapshot(tree, cache, ["FullEventId", "score"], options)
     if record is not None:
         f = ROOT.TFile.Open(anatuple, "UPDATE")
         f.WriteTObject(ROOT.TNamed(RECORD_NAME, record_json(record)), RECORD_NAME)
         f.Close()
     return anatuple, cache
+
+
+def mark_unfilled(cache, unfilled_rows):
+    """Give the listed rows of the cache trees the FullEventId of a row no producer computed."""
+    from FLAF.Analysis.AnalysisCacheProducer import UNFILLED_EVENT_ID
+    from FLAF.Common.TupleHelpers import writeTree
+
+    with uproot.open(cache) as f:
+        trees = {key: f[key].arrays(library="np") for key in f.keys(cycle=False)}
+    with uproot.recreate(cache) as f:
+        for key, arrays in trees.items():
+            for row in unfilled_rows.get(key, []):
+                arrays["FullEventId"][row] = UNFILLED_EVENT_ID
+            writeTree(f, key, arrays)
 
 
 def make_setup(compute):
@@ -164,8 +180,17 @@ class CreateHistTuple(unittest.TestCase):
         self.env.stop()
         self.tmp.cleanup()
 
-    def run_histtuple(self, compute, record={"kinematic_corrections": {}}, nThreads=1):
+    def run_histtuple(
+        self,
+        compute,
+        record={"kinematic_corrections": {}},
+        nThreads=1,
+        unfilled_rows=None,
+        definition=None,
+    ):
         anatuple, cache = write_inputs(self.tmp.name, record)
+        if unfilled_rows:
+            mark_unfilled(cache, unfilled_rows)
         options = ROOT.RDF.RSnapshotOptions()
         options.fMode = "RECREATE"
         out_dir = os.path.join(self.tmp.name, "out")
@@ -179,7 +204,7 @@ class CreateHistTuple(unittest.TestCase):
             snapshotOptions=options,
             range=None,
             evtIds=None,
-            histTupleDef=histtuple_def(),
+            histTupleDef=definition or histtuple_def(),
             isData=False,
             workingDir=out_dir,
             nThreads=nThreads,
@@ -229,6 +254,26 @@ class CreateHistTuple(unittest.TestCase):
     def test_mixed_without_record_raises(self):
         with self.assertRaisesRegex(RuntimeError, RECORD_NAME):
             self.run_histtuple(["JES"], record=None)
+
+    def test_unfilled_cache_row_of_a_selected_event_raises(self):
+        for compute, tree in [(None, "Events"), (["JES"], "Events__JES__Up")]:
+            with self.subTest(compute=compute):
+                with self.assertRaisesRegex(RuntimeError, "no computed cache row"):
+                    self.run_histtuple(compute, unfilled_rows={tree: [3]})
+
+    def test_unfilled_cache_row_of_an_unselected_event_is_ignored(self):
+        definition = histtuple_def()
+        definition.GetDfw = lambda df, *a, **k: Utilities.DataFrameWrapper(
+            df.Filter("FullEventId != 3"), ["FullEventId", "x", "score"]
+        )
+        for compute in [None, ["JES"]]:
+            with self.subTest(compute=compute):
+                result = self.run_histtuple(
+                    compute,
+                    unfilled_rows={tree: [3] for tree in TREES.values()},
+                    definition=definition,
+                )
+                self.assertNotIn(3, list(result["Events"]["FullEventId"]))
 
     def test_mixed_with_other_corrections_raises(self):
         record = {"kinematic_corrections": {"JEC": {"options": {}}}}

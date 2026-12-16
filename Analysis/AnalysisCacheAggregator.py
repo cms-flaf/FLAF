@@ -56,7 +56,7 @@ def aggregate_caches(
         )
         if DYNAMIC_CAP_KEY in result_dict:
             for group, rec in result_dict[DYNAMIC_CAP_KEY]["groups"].items():
-                if rec["fallback"] or rec["cap"] < rec["n_max"]:
+                if rec["factor_one"] or rec["cap"] < rec["n_max"]:
                     print(f"BtagShape norm: {group} top bin >= {rec['cap']}: {rec}")
 
         with open(outFile, "w") as fp:

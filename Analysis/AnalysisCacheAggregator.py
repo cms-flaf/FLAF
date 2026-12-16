@@ -7,10 +7,9 @@ import numpy as np
 from FLAF.Common.Utilities import DeclareHeader
 from FLAF.Common.Setup import Setup
 from FLAF.Analysis.BtagShapeNorm import (
+    DYNAMIC_CAP_KEY,
     compute_norm_factors,
-    describe_merging,
     expand_bins,
-    split_layout,
 )
 
 
@@ -50,17 +49,15 @@ def aggregate_caches(
         # collapses to sum(w0) / sum(final_weight).
         #
         # With `dynamic_cap` in the producer config, the top bin of every group (channel) is
-        # lowered where the per-cell factor is unreliable. With `categories` in the bins, the
-        # yield of every category is kept on its own; see Analysis/BtagShapeNorm.py.
+        # lowered where the per-cell factor is unreliable; see Analysis/BtagShapeNorm.py.
         bins = list(expand_bins(producer_cfg["bins"]))
         result_dict = compute_norm_factors(
-            aggregated_dict,
-            bins,
-            producer_cfg.get("dynamic_cap"),
-            layout=split_layout(producer_cfg["bins"]),
+            aggregated_dict, bins, producer_cfg.get("dynamic_cap")
         )
-        for line in describe_merging(result_dict):
-            print(f"BtagShape norm: {line}")
+        if DYNAMIC_CAP_KEY in result_dict:
+            for group, rec in result_dict[DYNAMIC_CAP_KEY]["groups"].items():
+                if rec["factor_one"] or rec["cap"] < rec["n_max"]:
+                    print(f"BtagShape norm: {group} top bin >= {rec['cap']}: {rec}")
 
         with open(outFile, "w") as fp:
             json.dump(result_dict, fp, indent=4)

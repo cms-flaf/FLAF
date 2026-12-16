@@ -175,6 +175,10 @@ def SelectRecoP4(df, syst_name="nano", nano_version="v12", met_type="PuppiMET"):
         if f"{obj}_pt" not in df.GetColumnNames():
             raise RuntimeError(f"{obj}_pt not in col names")
         df = df.Define(f"{obj}_p4", f"{obj}_p4_{syst_name}")
+    # The soft-drop mass of the AK8 jets in this variation, as <obj>_p4: the mass of their soft-drop
+    # subjets, re-corrected and shifted with JES/JER by Corrections (jet.py), or the NanoAOD value for
+    # syst_name "nano" (CreateRecoP4). FatJet_msoftdrop stays the NanoAOD value.
+    df = df.Define("FatJet_softDropMass", f"FatJet_softDropMass_{syst_name}")
     return df
 
 
@@ -202,6 +206,8 @@ def CreateRecoP4(df, suffix="nano", nano_version="v12"):
                 f"{obj}_p4{suffix}",
                 f"GetP4({obj}_pt, {obj}_eta, {obj}_phi, {obj}_mass, {obj}_idx)",
             )
+            if obj == "FatJet":
+                df = df.Define(f"FatJet_softDropMass{suffix}", "FatJet_msoftdrop")
             if obj == "Muon":
                 df = df.Define(
                     f"{obj}_p4_bsConstrainedPt",

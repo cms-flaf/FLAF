@@ -3,7 +3,6 @@ name: Formatting Check
 on:
   pull_request:
     types: [ "opened", "synchronize", "reopened", "labeled" ]
-    branches: [ "main" ]
   workflow_call:
 
 permissions:

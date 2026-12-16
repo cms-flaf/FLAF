@@ -7,13 +7,21 @@ runs:
     - name: Fetch FLAF submodule
       if: ${{ github.repository != 'cms-flaf/FLAF' }}
       shell: bash
+      env:
+        BASE_REF: ${{ github.base_ref }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: |
         echo "Repository: ${{ github.repository }}"
         git config --global url."https://github.com/".insteadOf "git@github.com:"
         if [ -d FLAF ]; then
           git submodule update --init FLAF
-          cd FLAF
-          git checkout main
+          # A PR into the default branch is checked against FLAF main; a PR into any other branch
+          # (version branches, ...) against the FLAF that branch pins, which its configuration follows.
+          if [ -z "${BASE_REF}" ] || [ "${BASE_REF}" = "${DEFAULT_BRANCH}" ]; then
+            git -C FLAF checkout main
+          else
+            echo "PR into ${BASE_REF}: the pinned FLAF $(git -C FLAF rev-parse --short HEAD)"
+          fi
         else
           git clone https://github.com/cms-flaf/FLAF.git FLAF
         fi

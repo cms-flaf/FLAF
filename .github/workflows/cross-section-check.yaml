@@ -3,7 +3,6 @@ name: Cross-section validation
 on:
   pull_request:
     types: [ "opened", "synchronize", "reopened", "labeled" ]
-    branches: [ "main" ]
   workflow_call:
 
 permissions:

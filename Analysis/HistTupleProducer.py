@@ -194,6 +194,10 @@ def createHistTuple(
                     df_is_central=isCentral,
                     corrections=corrections,
                 )
+                # float is precise enough, and double takes about twice the space
+                dfw.df = dfw.df.Redefine(
+                    desc["weight"], f"static_cast<float>({desc['weight']})"
+                )
                 dfw.colToSave.append(desc["weight"])
 
             print("Defining binned columns")

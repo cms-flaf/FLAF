@@ -176,7 +176,8 @@ its own `era_groups:` among them -- the datacard configuration's, not the `era_g
 - `--era` must hold every real era behind the cards: a card is built from all of its sub-eras or
   not at all, and over fewer eras the run stops with
   `the cards of <configuration> need <card>: <eras>, which --era does not include; add <eras> to --era`.
-  More eras are allowed; they are not carded (`ResonantLimitsAndHistPlotTask` plots them).
+  More eras are allowed; they are not carded (`ResonantLimitsAndHistPlotTask` and
+  `NonResonantLimitsAndHistPlotTask` plot them).
 - Their paths and job state belong to the configuration, not to `--era`: `Datacards/<card>`,
   `Hists_preprocessed/<card>` and one job file `data/<version>/CreateDatacardsTask/htcondor_jobs_*.json`,
   so a later run over more eras finds the same cards and resumes the same jobs. A job carries the

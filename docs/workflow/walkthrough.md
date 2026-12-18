@@ -169,7 +169,7 @@ inference** page (linked from [Analyses](../analyses.md)) and the
 
 ### The StatInference law chain
 
-`StatInference` provides a law chain, which HH→bb̄WW uses. An analysis enables it by listing
+`StatInference` provides a law chain, which both HH analyses use. An analysis enables it by listing
 `StatInference.law.tasks` in its `config/law.cfg` and naming its datacard configuration under
 `StatInference: config:` in `global.yaml` (HH→bb̄WW: `config/Datacards/x_hh_bbww_DL_run3.yaml`):
 
@@ -189,10 +189,23 @@ merged histograms of `--hists-version` (default: `--version`) as an external inp
 them first. It runs from the normal FLAF shell: the tasks run the steps that need CMSSW inside it
 themselves.
 
+A card without model parameters (`parameters: [ ]`, HH→bb̄ττ's
+`config/Datacards/hh_bbtautau_run3_nonres.yaml`) is non-resonant. Its limit comes from
+`NonResonantLimitsTask`, on the HH signal strength `r` at the SM couplings through the HH
+physics model the card names in `hh_model`, blinded unless `--unblinded`:
+
+```sh
+law run NonResonantLimitsTask --version $VER --hists-version <VERSION_OF_THE_MERGED_HISTS> \
+  --era Run3_2022EE --workflow local
+```
+
+`NonResonantLimitsAndHistPlotTask` (what the HH→bb̄ττ CI runs) adds the `HistPlotTask` plots of
+the cards' variables.
+
 ### Step by step
 
-This is the route HH→bb̄ττ documents. The datacard script needs the CMSSW environment, so prefix
-it with `cmsEnv`. The limits and pulls & impacts are the dhi tasks `PlotResonantLimits` and
+The manual route, on datacards made outside the law chain. The datacard script needs the CMSSW
+environment, so prefix it with `cmsEnv`. The limits and pulls & impacts are the dhi tasks `PlotResonantLimits` and
 `PlotPullsAndImpacts` (no `Task` suffix) from `inference.dhi.tasks`, which both HH analyses list
 in `config/law.cfg`:
 

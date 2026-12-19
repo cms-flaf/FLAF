@@ -505,23 +505,33 @@ Datacards and limits are not FLAF tasks: they come from the `StatInference` and
 `inference`/`dhi` submodules, which only the two HH analyses include, and need the CMSSW/Combine
 environment.
 
-- **`StatInference` law chain** (`StatInference.law.tasks`, used by HH→bb̄WW and its CI):
-  `PreprocessShapesTask` (only when the datacard configuration has a `preprocess` block) →
-  `CreateDatacardsTask` → `ResonantLimitsTask` → `PlotResonantLimitsTask` /
-  `PlotPullsAndImpactsTask`, plus `ResonantLimitsAndHistPlotTask`
-  (limits together with the `HistPlotTask` plots of their input histograms). The chain reads the
+- **`StatInference` law chain** (`StatInference.law.tasks`, used by both HH analyses and their
+  CI). A card's kind is set by its `model: parameters:`:
+  - *resonant* (a mass scan, HH→bb̄WW): `PreprocessShapesTask` (only when the datacard
+    configuration has a `preprocess` block) → `CreateDatacardsTask` → `ResonantLimitsTask` →
+    `PlotResonantLimitsTask` / `PlotPullsAndImpactsTask`, plus `ResonantLimitsAndHistPlotTask`;
+  - *non-resonant* (`parameters: [ ]`, HH→bb̄ττ): `CreateDatacardsTask` →
+    `NonResonantLimitsTask`, plus `NonResonantLimitsAndHistPlotTask`. The limit is on the HH
+    signal strength `r` at the SM couplings, through the HH physics model the card names in
+    `hh_model` (computed by dhi), for each card era and the combination of its top-level eras.
+    It is blinded unless `--unblinded`, which writes to its own output.
+
+  Each limits task takes the cards of its kind and refuses the other kind; the two
+  `…AndHistPlotTask`s (limits together with the `HistPlotTask` plots of the cards' variables,
+  which the active `histTuple_flavor` must have) are what the CI runs. The chain reads the
   `Hists_merged` files of `--hists-version` (default: `--version`) as external inputs and never
-  schedules their production — only `ResonantLimitsAndHistPlotTask`, through `HistPlotTask`,
-  does. Its datacards, preprocessed shapes and limit and pulls-and-impacts plots are written to
-  `fs_StatInference`, which falls back to `fs_default`; the limit values (`limits.npz`,
-  `era_limits/`) stay under the analysis `data/` directory. Eras, masses and variables come from the datacard configuration named by
+  schedules their production — only the `…AndHistPlotTask`s, through `HistPlotTask`, do. Its
+  datacards, preprocessed shapes and limit and pulls-and-impacts plots are written to
+  `fs_StatInference`, which falls back to `fs_default`; the limit values (`limits.npz` and
+  `era_limits/` of a resonant card, `limits.json` of a non-resonant one) stay under the
+  analysis `data/` directory. Eras, masses and variables come from the datacard configuration named by
   `StatInference.config` in `global.yaml`. `CreateDatacardsTask` and `PreprocessShapesTask` are
   one workflow each, with one branch per card of the configuration's `eras:`, and `--era` must
   hold every real era behind those cards
   ([Eras](../concepts/eras.md#which-tasks-take-several-eras)).
 - **`dhi` tasks** from `inference.dhi.tasks` (e.g. `PlotResonantLimits`, `PlotPullsAndImpacts`,
-  without the `Task` suffix), run directly on existing datacards. HH→bb̄ττ documents this manual
-  route, after creating its datacards with `StatInference/dc_make/create_datacards.py`.
+  without the `Task` suffix), run directly on existing datacards, e.g. ones created by hand with
+  `StatInference/dc_make/create_datacards.py`.
 
 See each HH analysis's **Statistical inference** page (via [Analyses](../analyses.md)) and the
 [walkthrough](../workflow/walkthrough.md#stage-5-statistical-inference).

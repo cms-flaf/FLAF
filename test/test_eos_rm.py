@@ -33,7 +33,7 @@ TEMPLATE = f"g:5063:rx!d!u,u:{ME}:rwx+d+u,u:{OTHER}:rwx+d+u"
 WEAK_LOCK = "g:5063:rx!d!u"
 LOCKED_ACL = f"g:5063:rx,u:{ME}:A,z:i"
 
-eos_rm.READ_RETRY_DELAY = 0
+eos_rm.READ_RETRY_DELAYS = (0, 0)
 eos_rm.WRITE_RETRY_DELAYS = (0, 0)
 
 
@@ -76,6 +76,10 @@ class FakeEos:
             "/eos/uscms/store/user/lpcflaf",
         ):
             self.add_dir(p, uid=ME, acl=TEMPLATE)
+
+    @property
+    def request_count(self):
+        return len(self.ops)
 
     def add_dir(self, path, uid=ME, acl=TEMPLATE, mode=0o40755, attrs=None):
         n = Node("directory", uid=uid, gid=GID, mode=mode, acl=acl)
@@ -173,15 +177,24 @@ class FakeEos:
                 attrs=dict(n.attrs),
             )
 
-    def list_dirs(self, path):
+    def list_dirs(self, path, by_size=False):
         with self.lock:
             self.ops.append(("list_dirs", path))
             self._call_hook("list_dirs", path)
             if path not in self.nodes:
                 return []
-            return sorted(
-                p for p, n in self._direct_children(path) if n.kind == "directory"
-            )
+            dirs = [p for p, n in self._direct_children(path) if n.kind == "directory"]
+            if by_size:
+                return sorted(
+                    dirs,
+                    key=lambda p: (
+                        -sum(
+                            c.size for _, c in self._descendants(p) if c.kind == "file"
+                        ),
+                        p,
+                    ),
+                )
+            return sorted(dirs)
 
     def list_files(self, path):
         with self.lock:
@@ -539,7 +552,9 @@ class TestRemovalShapes(unittest.TestCase):
         self.assertIn(f"{keep}/important.root", eos.nodes)
 
     def test_flat_directory_exceeding_server_limit(self):
-        # Single flat directory with 120 files (> server_file_limit 25, > max_files 20)
+        # Single flat directory with 120 files (> server_file_limit 25, > max_files 20):
+        # after 6 batches of 17 (102 files), 18 remain (<= max_files 20 and > 17), so the
+        # tail collapses into one `eos rm -r` instead of 2 more batches + rmdir.
         eos = FakeEos(server_file_limit=25, server_dir_limit=50)
         target = "/eos/uscms/store/user/lpcflaf/flat_huge"
         eos.add_dir(target)
@@ -547,11 +562,28 @@ class TestRemovalShapes(unittest.TestCase):
             eos.add_file(f"{target}/file_{i:04d}.root")
 
         with mock.patch.object(eos_rm, "FILE_BATCH_SIZE", 17):
-            run_rm(eos, target, dry_run=False, jobs=4, max_files=20, max_dirs=10)
+            run_rm(eos, target, dry_run=False, jobs=1, max_files=20, max_dirs=10)
 
         self.assertNotIn(target, eos.nodes)
         batch_ops = [op for op in eos.ops if op[0] == "rm_files_batch"]
-        self.assertEqual(len(batch_ops), 8)  # ceil(120 / 17) = 8
+        self.assertEqual(len(batch_ops), 6)
+        self.assertIn(("rm_recursive", target), eos.ops)
+        self.assertNotIn(("rmdir", target), eos.ops)
+
+        # If the server limit is below max_files (15 < 20), tail collapse returns e2big
+        # and cleanly falls back to finishing the remaining 2 batches + rmdir.
+        eos2 = FakeEos(server_file_limit=15, server_dir_limit=50)
+        eos2.add_dir(target)
+        for i in range(120):
+            eos2.add_file(f"{target}/file_{i:04d}.root")
+
+        with mock.patch.object(eos_rm, "FILE_BATCH_SIZE", 17):
+            run_rm(eos2, target, dry_run=False, jobs=1, max_files=20, max_dirs=10)
+
+        self.assertNotIn(target, eos2.nodes)
+        batch_ops2 = [op for op in eos2.ops if op[0] == "rm_files_batch"]
+        self.assertEqual(len(batch_ops2), 8)
+        self.assertIn(("rmdir", target), eos2.ops)
 
     def test_mixed_huge_directory_subdirs_and_many_direct_files(self):
         eos = FakeEos(server_file_limit=20, server_dir_limit=20)
@@ -570,7 +602,7 @@ class TestRemovalShapes(unittest.TestCase):
         )
 
     def test_wide_directory_fanout_multiple_waves(self):
-        # 80 direct subdirectories (> DIR_WAVE_MIN=64) exceeding dir limit
+        # 80 direct subdirectories exceeding dir limit, verified across multiple waves
         eos = FakeEos(server_file_limit=1000, server_dir_limit=25)
         target = "/eos/uscms/store/user/lpcflaf/wide_dirs"
         eos.add_dir(target)
@@ -580,12 +612,98 @@ class TestRemovalShapes(unittest.TestCase):
             if i % 3 != 0:  # mix of empty and non-empty leaves
                 eos.add_file(f"{d}/x.root")
 
-        with mock.patch.object(eos_rm, "DIR_WAVE_MIN", 16):
-            run_rm(eos, target, dry_run=False, jobs=2, max_files=100, max_dirs=20)
+        run_rm(eos, target, dry_run=False, jobs=2, max_files=100, max_dirs=20)
 
         self.assertFalse(
             any(p == target or p.startswith(target + "/") for p in eos.nodes)
         )
+        # Remainder collapse should avoid calling fileinfo on the last ~20 dirs
+        child_fi = [
+            op
+            for op in eos.ops
+            if op[0] == "fileinfo" and op[1].startswith(target + "/")
+        ]
+        self.assertLess(len(child_fi), 70)
+
+    def test_largest_first_and_remainder_collapse_minimizes_requests(self):
+        # Skewed directory: 4 big leaves (20 files each, 20 KB) + 12 small leaves (3 files
+        # each, 3 KB) = 116 files total; max_files=40, server_file_limit=50.
+        # Deleting the 4 big leaves first leaves 36 files across 12 small leaves (<= 40),
+        # so the 12 small leaves + target collapse into 1 `eos rm -r` without calling
+        # fileinfo on any of the 12 small leaves.
+        eos = FakeEos(server_file_limit=50, server_dir_limit=50)
+        keep = "/eos/uscms/store/user/lpcflaf/keep_sibling"
+        target = "/eos/uscms/store/user/lpcflaf/skewed"
+        eos.add_dir(keep)
+        eos.add_file(f"{keep}/safe.root")
+        eos.add_dir(target)
+        for i in range(12):
+            d = f"{target}/a_small_{i:02d}"
+            eos.add_dir(d)
+            for j in range(3):
+                eos.add_file(f"{d}/f_{j}.root", size=1000)
+        for i in range(4):
+            d = f"{target}/z_big_{i:02d}"
+            eos.add_dir(d)
+            for j in range(20):
+                eos.add_file(f"{d}/f_{j}.root", size=1000)
+
+        run_rm(eos, target, dry_run=False, jobs=1, max_files=40, max_dirs=30)
+
+        self.assertFalse(
+            any(p == target or p.startswith(target + "/") for p in eos.nodes)
+        )
+        self.assertIn(f"{keep}/safe.root", eos.nodes)
+        child_fi = [
+            p for op, p in eos.ops if op == "fileinfo" and p.startswith(target + "/")
+        ]
+        # Only the 4 big leaves were inspected; none of the 12 small leaves needed fileinfo
+        self.assertEqual(len(child_fi), 4)
+        self.assertTrue(all("/z_big_" in p for p in child_fi))
+        self.assertIn(("rm_recursive", target), eos.ops)
+        self.assertNotIn(("rmdir", target), eos.ops)
+
+    def test_remainder_collapse_e2big_fallback_and_restricted_parent_skip(self):
+        # 1. Server limit below max_files: collapsed rm_recursive returns e2big, must
+        #    disable further collapse attempts on this dir and finish remaining subdirs.
+        eos = FakeEos(server_file_limit=20, server_dir_limit=50)
+        target = "/eos/uscms/store/user/lpcflaf/collapse_e2big"
+        eos.add_dir(target)
+        for i in range(6):
+            d = f"{target}/sub_{i:02d}"
+            eos.add_dir(d)
+            for j in range(8):
+                eos.add_file(f"{d}/f_{j}.root", size=1000)
+
+        run_rm(eos, target, dry_run=False, jobs=1, max_files=35, max_dirs=50)
+        self.assertFalse(
+            any(p == target or p.startswith(target + "/") for p in eos.nodes)
+        )
+        # Only one collapsed rm_recursive attempt on target (at 32 remaining files), then
+        # remaining subdirs were removed individually without looping.
+        target_rm_r = [op for op in eos.ops if op == ("rm_recursive", target)]
+        self.assertEqual(len(target_rm_r), 1)
+
+        # 2. Restricted (!d) parent must NEVER skip per-child ownership checks via collapse:
+        #    first child owned by ME is removed, second child owned by OTHER must be caught
+        #    by fileinfo BEFORE emptying it.
+        eos2 = FakeEos(server_file_limit=50, server_dir_limit=50)
+        weak = "/eos/uscms/store/user/lpcflaf/weak_no_collapse"
+        eos2.add_dir(weak, uid=ME, acl=WEAK_LOCK)
+        eos2.add_dir(f"{weak}/big_mine", uid=ME, acl=TEMPLATE)
+        for j in range(10):
+            eos2.add_file(f"{weak}/big_mine/f_{j}.root", uid=ME, size=2000)
+        eos2.add_dir(f"{weak}/small_other", uid=OTHER, acl=TEMPLATE)
+        for j in range(3):
+            eos2.add_file(f"{weak}/small_other/keep_{j}.root", uid=OTHER, size=100)
+
+        with self.assertRaises(RmError) as ctx:
+            run_rm(eos2, weak, dry_run=False, jobs=1, max_files=10, max_dirs=10)
+        self.assertIn("ACL forbids", str(ctx.exception))
+        # small_other's files must be completely untouched (never collapsed into rm_recursive)
+        self.assertNotIn(("rm_recursive", weak), eos2.ops)
+        for j in range(3):
+            self.assertIn(f"{weak}/small_other/keep_{j}.root", eos2.nodes)
 
     def test_dynamic_e2big_fallback_when_server_limit_below_max_files(self):
         # max_files=1000 > server_file_limit=10: initial rm_recursive returns e2big,
@@ -746,8 +864,8 @@ class TestRemovalShapes(unittest.TestCase):
             self.assertIn(f"{sibling}/ok.root", eos.nodes)
 
     def test_signal_stops_queued_work_inside_active_wave(self):
-        # 10 small subdirs submitted in one wave (jobs=1): signal arriving during the
-        # first rm_recursive must prevent all 9 queued siblings from running.
+        # 1. Sequential default (jobs=1): signal during first rm_recursive / fileinfo stops
+        #    immediately with 9 remaining siblings untouched.
         eos = FakeEos(server_file_limit=100, server_dir_limit=100)
         target = "/eos/uscms/store/user/lpcflaf/wave_stop"
         eos.add_dir(target)
@@ -786,28 +904,28 @@ class TestRemovalShapes(unittest.TestCase):
         ]
         self.assertEqual(len(remaining_subs), 9)
 
-        # Same check for queued fileinfo RPCs in the metadata wave
+        # 2. Multi-item active wave in _run_pool: queued futures must be cancelled once
+        #    stop.requested flips during the first item.
         stop2 = StopFlag()
-        fi_calls = []
+        ran = []
 
-        def on_fi(op, path):
-            if op == "fileinfo" and path.startswith(f"{target}/sub_"):
-                fi_calls.append(path)
-                stop2.requested = True
+        def work(x):
+            ran.append(x)
+            stop2.requested = True
+            return x
 
-        eos.hook = on_fi
-        with self.assertRaises(Interrupted):
-            run_rm(
-                eos, target, dry_run=False, jobs=1, max_files=5, max_dirs=5, stop=stop2
-            )
-        self.assertEqual(len(fi_calls), 1)
+        remover = eos_rm.Remover(eos, target, ME, GID, 5, 5, 1, stop2)
+        with eos_rm.ThreadPoolExecutor(max_workers=1) as pool:
+            with self.assertRaises(Interrupted):
+                remover._run_pool(pool, work, list(range(10)))
+        self.assertEqual(ran, [0])
 
 
 class TestEosClient(unittest.TestCase):
     """EosClient against verbatim outputs recorded from cmseos.fnal.gov (EOS 5.3.38)."""
 
     def make_client(self, *answers):
-        client = EosClient("root://cmseos.fnal.gov")
+        client = EosClient("root://cmseos.fnal.gov", delay=0.0)
         calls = []
 
         def fake_run(cmd):
@@ -892,6 +1010,112 @@ class TestEosClient(unittest.TestCase):
             c_q.calls[0],
             ["eos", "root://cmseos.fnal.gov", "ls", "-aF", "--no-globbing", qpath],
         )
+
+    def test_list_dirs_by_size_real_outputs_and_validation(self):
+        # Verbatim xrdfs ls -l format recorded from cmseos.fnal.gov (EOS 5.3.38) and
+        # eoshome-k.cern.ch (EOS 5.4.11), including 0-byte dirs and spaces in paths.
+        ls_long_out = (
+            "drwxr-xr-x muahmad us_cms  5382902528 2026-11-24 04:47:07 /eos/a/b/c/d/mid\n"
+            "drwxr-xr-x muahmad us_cms           0 2026-11-22 23:53:46 /eos/a/b/c/d/empty\n"
+            "drwxr-xr-x muahmad us_cms 17328966000 2026-12-15 02:00:14 /eos/a/b/c/d/big dir\n"
+        )
+        c = self.make_client(
+            (0, ls_long_out, ""),
+            (
+                54,
+                "",
+                "[ERROR] Server responded with an error: [3011] No such file or directory\n",
+            ),
+        )
+        self.assertEqual(
+            c.list_dirs("/eos/a/b/c/d", by_size=True),
+            ["/eos/a/b/c/d/big dir", "/eos/a/b/c/d/mid", "/eos/a/b/c/d/empty"],
+        )
+        self.assertEqual(
+            c.calls[0],
+            ["xrdfs", "cmseos.fnal.gov", "ls", "-l", "/eos/a/b/c/d?ls.skip.files=1"],
+        )
+        self.assertEqual(c.list_dirs("/eos/a/b/c/gone", by_size=True), [])
+
+        # Classic non-extended XRootD 5.x format and '?' null-stat format (concurrently
+        # vanished entry) must both parse cleanly and sort largest-first.
+        classic_out = (
+            "drwx 2026-11-24 04:47:07  5000 /eos/a/b/c/d/mid\n"
+            "---- 0000-00-00 00:00:00            ? /eos/a/b/c/d/vanished\n"
+            "drwx 2026-12-15 02:00:14 90000 /eos/a/b/c/d/big dir\n"
+        )
+        self.assertEqual(
+            self.make_client((0, classic_out, "")).list_dirs(
+                "/eos/a/b/c/d", by_size=True
+            ),
+            ["/eos/a/b/c/d/big dir", "/eos/a/b/c/d/mid", "/eos/a/b/c/d/vanished"],
+        )
+
+        # Malformed or out-of-parent lines must raise RmError
+        for bad_line in (
+            "not a valid ls -l line\n",
+            "[!] Some of the requests failed\n",
+            "drwxr-xr-x u g 10 2026-12-15 02:00:14 /eos/other/place\n",
+            "drwxr-xr-x u g 10 2026-12-15 02:00:14 /eos/a/b/c/d/..\n",
+        ):
+            with self.subTest(bad_line=bad_line):
+                with self.assertRaises(RmError):
+                    self.make_client((0, bad_line, "")).list_dirs(
+                        "/eos/a/b/c/d", by_size=True
+                    )
+
+    def test_pacing_adaptive_cooldown_and_request_count(self):
+        fake_proc = mock.Mock(returncode=0, stdout="", stderr="")
+        slept = []
+        # Simulated monotonic clock:
+        # Req 1 (fast fileinfo): wait@100.0 -> start@100.0 -> end@100.1 -> record@100.1
+        # Req 2 (slow fileinfo, 10s >= SLOW_OP_SECONDS):
+        #   wait@100.15 (waits 0.15s) -> start@100.3 -> end@110.3 -> record@110.3 (+2.5s cooldown)
+        # Req 3 (after slow req): wait@110.3 (waits 2.5s) -> start@112.8 -> end@112.9 -> record@112.9
+        times = iter(
+            [
+                100.0,
+                100.0,
+                100.1,
+                100.1,
+                100.15,
+                100.3,
+                110.3,
+                110.3,
+                110.3,
+                112.8,
+                112.9,
+                112.9,
+            ]
+        )
+        client = EosClient("root://cmseos.fnal.gov", delay=0.2)
+        client._sleep_retry = lambda d: slept.append(round(d, 3))
+        with mock.patch("subprocess.run", return_value=fake_proc):
+            with mock.patch.object(
+                eos_rm.time, "monotonic", side_effect=lambda: next(times)
+            ):
+                client._run(
+                    ["eos", "root://cmseos.fnal.gov", "fileinfo", "/eos/a/b/c/d", "-m"]
+                )
+                client._run(
+                    ["eos", "root://cmseos.fnal.gov", "fileinfo", "/eos/a/b/c/d", "-m"]
+                )
+                client._run(
+                    ["eos", "root://cmseos.fnal.gov", "fileinfo", "/eos/a/b/c/d", "-m"]
+                )
+
+        self.assertEqual(client.request_count, 3)
+        self.assertEqual(slept, [0.15, 2.5])
+
+        # delay=0 disables both fixed pacing and adaptive cooldown
+        slept_zero = []
+        client0 = EosClient("root://cmseos.fnal.gov", delay=0.0)
+        client0._sleep_retry = lambda d: slept_zero.append(d)
+        with mock.patch("subprocess.run", return_value=fake_proc):
+            client0._run(["eos", "root://cmseos.fnal.gov", "whoami"])
+            client0._run(["eos", "root://cmseos.fnal.gov", "whoami"])
+        self.assertEqual(client0.request_count, 2)
+        self.assertEqual(slept_zero, [])
 
     def test_is_symlink_uses_json_fileinfo(self):
         c = self.make_client(
@@ -1091,7 +1315,7 @@ class TestEosClient(unittest.TestCase):
         self.assertEqual([p for ch in chunks for p in ch], paths)
 
     def test_missing_client_binary_raises_rm_error(self):
-        client = EosClient("root://cmseos.fnal.gov")
+        client = EosClient("root://cmseos.fnal.gov", delay=0.0)
         with mock.patch("subprocess.run", side_effect=FileNotFoundError("xrdfs")):
             with self.assertRaises(RmError) as ctx:
                 client._run(["xrdfs", "cmseos.fnal.gov", "ls", "/eos/a/b/c/d"])
@@ -1099,7 +1323,7 @@ class TestEosClient(unittest.TestCase):
 
     def test_cli_exit_codes_and_arg_validation(self):
         ep = "root://cmseos.fnal.gov"
-        # --endpoint and --path are required; positional path and --apply are rejected
+        # --endpoint and --path are required; positional path, --apply and bad numbers rejected
         for bad_argv in (
             ["--path", "/eos/a/b/c/d"],
             ["--endpoint", ep],
@@ -1108,6 +1332,10 @@ class TestEosClient(unittest.TestCase):
             ["--endpoint", ep, "--path", "/eos/a/b/c/d", "--apply"],
             ["--endpoint", ep, "--path", "/eos/a/b/c/d", "--jobs", "0"],
             ["--endpoint", ep, "--path", "/eos/a/b/c/d", "--max-files", "0"],
+            ["--endpoint", ep, "--path", "/eos/a/b/c/d", "--delay", "-0.1"],
+            ["--endpoint", ep, "--path", "/eos/a/b/c/d", "--delay", "nan"],
+            ["--endpoint", ep, "--path", "/eos/a/b/c/d", "--delay", "inf"],
+            ["--endpoint", ep, "--path", "/eos/a/b/c/d", "--delay", "fast"],
         ):
             with self.subTest(bad_argv=bad_argv):
                 with self.assertRaises(SystemExit):
@@ -1116,17 +1344,32 @@ class TestEosClient(unittest.TestCase):
         self.assertEqual(
             eos_rm.main(["--endpoint", ep, "--path", "/eos/uscms/store"]), 2
         )
-        # Default executes deletion (dry_run=False); --dry-run sets dry_run=True
+        # Default executes deletion with overload-safe defaults; --dry-run sets dry_run=True
         with mock.patch.object(eos_rm, "run_rm", return_value=None) as m_rm:
             self.assertEqual(
                 eos_rm.main(["--endpoint", ep, "--path", "/eos/a/b/c/d"]), 0
             )
             self.assertFalse(m_rm.call_args.kwargs["dry_run"])
+            self.assertEqual(m_rm.call_args.kwargs["jobs"], 1)
+            self.assertEqual(m_rm.call_args.kwargs["max_files"], 50_000)
+            self.assertEqual(m_rm.call_args.kwargs["max_dirs"], 10_000)
+            self.assertEqual(m_rm.call_args.args[0].delay, eos_rm.DEFAULT_DELAY)
             self.assertEqual(
-                eos_rm.main(["--endpoint", ep, "--path", "/eos/a/b/c/d", "--dry-run"]),
+                eos_rm.main(
+                    [
+                        "--endpoint",
+                        ep,
+                        "--path",
+                        "/eos/a/b/c/d",
+                        "--dry-run",
+                        "--delay",
+                        "0",
+                    ]
+                ),
                 0,
             )
             self.assertTrue(m_rm.call_args.kwargs["dry_run"])
+            self.assertEqual(m_rm.call_args.args[0].delay, 0.0)
         # StopSignals marks interrupted -> exit code 3; RmError -> exit code 1
         with mock.patch.object(eos_rm, "run_rm", side_effect=Interrupted("SIGINT")):
             self.assertEqual(

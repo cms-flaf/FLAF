@@ -5,18 +5,25 @@
 which aborts without deleting anything when a non-admin user's target exceeds the MGM query
 limit (default 50,000 directories or 100,000 files in `mgm/XrdMgmOfs/Find.cc`).
 
-This tool splits the deletion into smaller chunks:
+This tool splits the deletion into smaller chunks while minimizing the number of requests sent
+to the EOS MGM:
 - It reads O(1) directory metadata (`eos fileinfo -m`) to avoid descending into subtrees that
-  already fit within `--max-files` and `--max-dirs` (defaults: 10,000 files and 5,000
-  directories), deleting each chunk server-side with `eos rm -r --no-globbing` in parallel.
+  already fit within `--max-files` and `--max-dirs` (defaults: 50,000 files and 10,000
+  directories), deleting each chunk server-side with `eos rm -r --no-globbing`.
 - If `eos rm -r` still hits the server query limit (`E2BIG`, e.g. lower site limits or lagging
   tree counters), that directory is automatically subdivided.
 - Subdirectories and direct files are listed separately through `xrdfs ls` (`ls.skip.files=1`
   and `ls.skip.directories=1`), which have no 50k/100k limit and do not follow symlinks
-  (falling back to `eos ls -aF --no-globbing` when a directory path contains `?`).
+  (falling back to `eos ls -aF --no-globbing` when a directory path contains `?`). When a
+  directory has at most 1,000 direct subdirectories, `xrdfs ls -l` orders them largest-first in
+  the same single RPC so the remaining subtree collapses back into one `eos rm -r` as soon as
+  it fits within `--max-files` and `--max-dirs`.
 - A flat directory with more direct files than one `eos rm -r` allows has its files deleted in
-  parallel `xrdfs` batches (single-command fallback for special filenames), then is removed
-  with `rmdir`.
+  `xrdfs` batches (single-command fallback for special filenames), collapsing the tail into one
+  `eos rm -r` once the remainder fits, then is removed with `rmdir` if still present.
+- Overload safety: runs sequentially by default (`--jobs 1`) with an inter-request pause
+  (`--delay`, default 0.2 s), automatic adaptive cooldown after slow requests, and escalating
+  retry backoff on transient server errors.
 
 Safety and interruption:
 - Deletes by default; pass `--dry-run` to inspect metadata and run precondition checks without
@@ -29,7 +36,8 @@ Safety and interruption:
   without starting queued work; rerunning the same command resumes from what remains.
 
 Usage:
-  eos_rm.py --endpoint URL --path /eos/... [--dry-run] [--jobs N] [--max-files N] [--max-dirs N]
+  eos_rm.py --endpoint URL --path /eos/... [--dry-run] [--jobs N] [--delay S]
+            [--max-files N] [--max-dirs N]
 
 Both `--endpoint` (e.g. `root://cmseos.fnal.gov`) and `--path` (`/eos/...`) are required.
 Needs the `eos` and `xrdfs` clients and a valid grid proxy; uses only the Python standard
@@ -38,35 +46,43 @@ library (Python 3.9+).
 
 import argparse
 import json
+import math
 import os
 import posixpath
 import re
 import signal
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-DEFAULT_JOBS = 4
-DEFAULT_MAX_FILES = 10_000
-DEFAULT_MAX_DIRS = 5_000
+DEFAULT_JOBS = 1
+DEFAULT_DELAY = 0.2
+DEFAULT_MAX_FILES = 50_000
+DEFAULT_MAX_DIRS = 10_000
 MIN_PATH_DEPTH = 4
 
-#: direct subdirectories processed per wave so huge fan-out directories stream deletions with
-#: bounded memory and prompt Ctrl-C response
-DIR_WAVE_MIN = 64
+#: maximum direct subdirectories for `xrdfs ls -l` size-sorted listing (avoids heavy server-side
+#: per-entry stats on huge fan-out directories)
+LS_LONG_MAX_DIRS = 1_000
 #: files sent to one multi-argument `xrdfs rm` batch when clearing a huge flat directory
 FILE_BATCH_SIZE = 500
 #: argv byte cap per multi-argument `xrdfs rm` call (well below OS ARG_MAX)
 FILE_BATCH_MAX_BYTES = 128 * 1024
 
-READ_ATTEMPTS = 3
-READ_RETRY_DELAY = 5
-WRITE_RETRY_DELAYS = (2, 5)
+READ_RETRY_DELAYS = (2, 5, 15)
+WRITE_RETRY_DELAYS = (5, 15, 30)
 PROGRESS_INTERVAL_SECONDS = 5.0
 
+#: adaptive overload cooldown when a request takes longer than expected (scaled by elapsed time)
+SLOW_OP_SECONDS = 5.0
+SLOW_RM_SECONDS = 15.0
+ADAPTIVE_COOLDOWN_FACTOR = 0.25
+MAX_ADAPTIVE_DELAY = 15.0
+
 #: XRootD per-request timeouts in seconds (XrdCl default is 1800)
-REQUEST_TIMEOUT = {"xrdfs": "120", "eos": "300"}
+REQUEST_TIMEOUT = {"xrdfs": "120", "eos": "600"}
 
 #: EOS errno values that represent permanent errors rather than transient transport failures
 #: (Linux x86_64: EPERM=1, EACCES=13, EBUSY=16, ENOTEMPTY=39, EADDRINUSE=98)
@@ -91,6 +107,12 @@ _E2BIG_PATTERNS = (
 )
 
 _XRDFS_BATCH_RESULT = re.compile(r"^rm (.+?) : \[(SUCCESS|ERROR|FATAL)\](.*)$")
+_XRDFS_LS_LONG_EXT = re.compile(
+    r"^\S+\s+\S+\s+\S+\s+(\d+)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2} (/.+)$"
+)
+_XRDFS_LS_LONG_CLASSIC = re.compile(
+    r"^\S+\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\s+(\d+|\?) (/.+)$"
+)
 
 
 class RmError(Exception):
@@ -417,13 +439,49 @@ def _is_permanent_eos_error(rc, combined):
 class EosClient:
     """Thin wrapper over the `eos` and `xrdfs` command-line clients for one MGM."""
 
-    def __init__(self, mgm, stop=None):
+    def __init__(self, mgm, stop=None, delay=DEFAULT_DELAY):
         self.mgm = mgm.rstrip("/")
         self.host = self.mgm[len("root://") :]
         self.stop = stop or NoStop()
+        self.delay = float(delay)
+        self._lock = threading.Lock()
+        self._next_allowed = 0.0
+        self.request_count = 0
+
+    def _wait_pacing(self):
+        if self.delay <= 0:
+            return
+        with self._lock:
+            now = time.monotonic()
+            slot = max(now, self._next_allowed)
+            self._next_allowed = slot + self.delay
+        wait = slot - now
+        if wait > 0:
+            self._sleep_retry(wait)
+
+    def _record_cooldown(self, cmd, elapsed):
+        if self.delay <= 0:
+            return
+        is_rm_r = cmd[0] == "eos" and len(cmd) > 3 and cmd[2] == "rm" and cmd[3] == "-r"
+        slow_thresh = SLOW_RM_SECONDS if is_rm_r else SLOW_OP_SECONDS
+        pause = self.delay
+        if elapsed >= slow_thresh:
+            adaptive = min(elapsed * ADAPTIVE_COOLDOWN_FACTOR, MAX_ADAPTIVE_DELAY)
+            if adaptive > pause:
+                pause = adaptive
+                if pause >= 2.0:
+                    log(
+                        f"pausing {pause:.1f} s after {elapsed:.1f} s request "
+                        "to avoid server overload"
+                    )
+        with self._lock:
+            self._next_allowed = max(self._next_allowed, time.monotonic() + pause)
 
     def _run(self, cmd):
-        start = time.time()
+        self._wait_pacing()
+        with self._lock:
+            self.request_count += 1
+        start = time.monotonic()
         env = None
         if cmd[0] in REQUEST_TIMEOUT:
             env = dict(os.environ, XRD_REQUESTTIMEOUT=REQUEST_TIMEOUT[cmd[0]])
@@ -439,8 +497,10 @@ class EosClient:
             )
         except FileNotFoundError as e:
             raise RmError(f"required client '{cmd[0]}' not found in PATH") from e
-        if time.time() - start > 60:
-            log(f"slow: {' '.join(cmd[:4])} took {time.time() - start:.0f} s")
+        elapsed = time.monotonic() - start
+        if elapsed > 60:
+            log(f"slow: {' '.join(cmd[:4])} took {elapsed:.0f} s")
+        self._record_cooldown(cmd, elapsed)
         return p.returncode, p.stdout, p.stderr
 
     def _sleep_retry(self, delay):
@@ -453,17 +513,20 @@ class EosClient:
             time.sleep(min(0.25, remaining))
 
     def _read(self, cmd, answered_markers=()):
-        for attempt in range(READ_ATTEMPTS):
+        for attempt, delay in enumerate(READ_RETRY_DELAYS + (None,)):
             self.stop.check()
             rc, out, err = self._run(cmd)
             combined = out + err
             answered = rc == 0 or any(m in combined for m in answered_markers)
             if answered or _is_permanent_text(combined):
                 return rc, out, err
-            if attempt == READ_ATTEMPTS - 1 or self.stop.requested:
+            if delay is None or self.stop.requested:
                 return rc, out, err
-            log(f"retrying {' '.join(cmd)}: {(err or out).strip()[:200]}")
-            self._sleep_retry(READ_RETRY_DELAY)
+            log(
+                f"retrying {' '.join(cmd)} ({attempt + 1}/{len(READ_RETRY_DELAYS)}): "
+                f"{(err or out).strip()[:200]}"
+            )
+            self._sleep_retry(delay)
 
     def whoami(self):
         rc, out, err = self._read(["eos", self.mgm, "whoami"])
@@ -548,11 +611,47 @@ class EosClient:
             entries.append(p)
         return entries
 
-    def list_dirs(self, path):
+    def _ls_xrdfs_long_dirs(self, path):
+        rc, out, err = self._read(
+            ["xrdfs", self.host, "ls", "-l", f"{path}?ls.skip.files=1"],
+            answered_markers=("[3011]", "[3010]", "No such file or directory"),
+        )
+        combined = out + err
+        if rc != 0:
+            if "[3011]" in combined or "no such file or directory" in combined.lower():
+                return []
+            raise RmError(
+                f"xrdfs ls -l {path}?ls.skip.files=1 failed (rc={rc}): "
+                f"{(err or out).strip()}"
+            )
+        sized = []
+        norm_parent = path.rstrip("/")
+        prefix = norm_parent + "/"
+        for raw_line in out.splitlines():
+            line = raw_line.rstrip("\r\n")
+            if not line.strip():
+                continue
+            m = _XRDFS_LS_LONG_EXT.match(line) or _XRDFS_LS_LONG_CLASSIC.match(line)
+            if not m:
+                raise RmError(f"unexpected xrdfs ls -l entry for {path}: {raw_line!r}")
+            size_tok = m.group(1)
+            size = 0 if size_tok == "?" else int(size_tok)
+            p = m.group(2).rstrip("/")
+            if not p or p == norm_parent:
+                continue
+            if not p.startswith(prefix) or posixpath.basename(p) in (".", ".."):
+                raise RmError(f"unexpected xrdfs ls -l entry for {path}: {raw_line!r}")
+            sized.append((size, p))
+        sized.sort(key=lambda item: (-item[0], item[1]))
+        return [p for _, p in sized]
+
+    def list_dirs(self, path, by_size=False):
         """Direct subdirectories of `path` (symlinks excluded)."""
         if "?" in path:
             dirs, _ = self._ls_eos_classified(path)
             return dirs
+        if by_size:
+            return self._ls_xrdfs_long_dirs(path)
         return self._ls_xrdfs(path, "ls.skip.files")
 
     def list_files(self, path):
@@ -806,25 +905,63 @@ class Remover:
         return self.eos.rm_recursive(info.path)
 
     def _delete_direct_files(self, pool, path):
+        """Delete direct files of `path`. Returns True if `path` itself was also removed."""
         direct_files = self.eos.list_files(path)
         if not direct_files:
-            return
+            return False
         log(
             f"deleting {len(direct_files):,} direct files in {self._rel(path)} "
             f"in batches of {FILE_BATCH_SIZE}"
         )
-        wave_size = max(self.jobs * 4, 8)
+        wave_size = 1 if self.jobs == 1 else self.jobs * 4
         batches = list(
             _chunk_by_count_and_bytes(
                 direct_files, FILE_BATCH_SIZE, FILE_BATCH_MAX_BYTES
             )
         )
+        remaining_files = len(direct_files)
+        can_collapse = remaining_files > self.max_files
+        deleted_any = False
         for i in range(0, len(batches), wave_size):
             self.stop.check()
+            if (
+                can_collapse
+                and deleted_any
+                and remaining_files <= self.max_files
+                and remaining_files > FILE_BATCH_SIZE
+            ):
+                if self.eos.rm_recursive(path) == "ok":
+                    self._note_progress(self._rel(path), files=remaining_files, dirs=1)
+                    return True
+                log(
+                    f"continuing batched file deletion in {self._rel(path)} "
+                    "(exceeded EOS query limit)"
+                )
+                can_collapse = False
+
             wave = batches[i : i + wave_size]
-            self._run_pool(pool, self.eos.rm_files_batch, wave)
+            if len(wave) == 1:
+                self.eos.rm_files_batch(wave[0])
+            else:
+                self._run_pool(pool, self.eos.rm_files_batch, wave)
             count = sum(len(b) for b in wave)
+            remaining_files = max(0, remaining_files - count)
+            deleted_any = True
             self._note_progress(f"{count:,} files in {self._rel(path)}", files=count)
+        return False
+
+    def _try_collapse(self, path, rem_files, rem_dirs, rem_bytes):
+        """Remove remaining contents of `path` and `path` itself in one `eos rm -r`."""
+        if self.eos.rm_recursive(path) == "ok":
+            self._note_progress(
+                self._rel(path),
+                files=rem_files,
+                dirs=rem_dirs + 1,
+                size=rem_bytes,
+            )
+            return True
+        log(f"continuing subdivision of {self._rel(path)} (exceeded EOS query limit)")
+        return False
 
     def _delete_dir(self, pool, path, info, force_subdivide=False):
         self.stop.check()
@@ -861,13 +998,38 @@ class Remover:
             log(f"subdividing {self._rel(path)} (exceeded EOS query limit)")
             force_subdivide = True
 
-        # Step 1: delete all direct subdirectories in bounded waves
-        subdirs = self.eos.list_dirs(path)
-        wave_size = max(self.jobs * 16, DIR_WAVE_MIN)
+        # Step 1: delete direct subdirectories in bounded waves, largest-first so the
+        # remaining subtree can collapse back into one `eos rm -r` as soon as it fits.
+        by_size = 1 < info.containers <= LS_LONG_MAX_DIRS
+        subdirs = self.eos.list_dirs(path, by_size=by_size)
+        parent_restricts_other = bool(info.mode & 0o1000) or bool(
+            info.acl and acl_forbids_rmdir_of_other(info.acl, self.uid, self.gid)
+        )
+        can_collapse = (not force_subdivide) and (not parent_restricts_other)
+        rem_files = est_files
+        rem_dirs = est_dirs
+        rem_bytes = info.treesize
+        deleted_any = False
+
+        wave_size = 1 if self.jobs == 1 else self.jobs * 4
         for i in range(0, len(subdirs), wave_size):
             self.stop.check()
+            eff_rem_dirs = max(rem_dirs, len(subdirs) - i)
+            if (
+                can_collapse
+                and deleted_any
+                and rem_files <= self.max_files
+                and eff_rem_dirs <= self.max_dirs
+            ):
+                if self._try_collapse(path, rem_files, eff_rem_dirs, rem_bytes):
+                    return
+                can_collapse = False
+
             wave = subdirs[i : i + wave_size]
-            infos = self._run_pool(pool, self.eos.fileinfo, wave)
+            if len(wave) == 1:
+                infos = [self.eos.fileinfo(wave[0])]
+            else:
+                infos = self._run_pool(pool, self.eos.fileinfo, wave)
 
             small = []
             large = []
@@ -883,19 +1045,16 @@ class Remover:
                         f"{ci.path} is locked (immutable, sys.acl has z:i); unlock it "
                         "first with eos_lock.py unlock"
                     )
-                if ci.uid != self.uid:
+                if ci.uid != self.uid and parent_restricts_other:
                     if info.mode & 0o1000:
                         raise RmError(
                             f"parent directory {path} has the sticky bit set and {ci.path} "
                             f"belongs to uid {ci.uid} (caller uid {self.uid})"
                         )
-                    if info.acl and acl_forbids_rmdir_of_other(
-                        info.acl, self.uid, self.gid
-                    ):
-                        raise RmError(
-                            f"parent directory {path} ACL forbids uid {self.uid} from "
-                            f"removing directory {ci.path} owned by uid {ci.uid}"
-                        )
+                    raise RmError(
+                        f"parent directory {path} ACL forbids uid {self.uid} from "
+                        f"removing directory {ci.path} owned by uid {ci.uid}"
+                    )
                 c_files = max(ci.treefiles, ci.files)
                 c_dirs = max(ci.treecontainers, ci.containers)
                 if c_files <= self.max_files and c_dirs <= self.max_dirs:
@@ -906,26 +1065,70 @@ class Remover:
             if stray_files:
                 self.eos.rm_files_batch(stray_files)
                 self._note_progress(self._rel(path), files=len(stray_files))
+                rem_files = max(0, rem_files - len(stray_files))
+                deleted_any = True
 
             if small:
                 self.stop.check()
-                outcomes = self._run_pool(pool, self._remove_small_dir, small)
+                if len(small) == 1:
+                    outcomes = [self._remove_small_dir(small[0])]
+                else:
+                    outcomes = self._run_pool(pool, self._remove_small_dir, small)
                 for ci, outcome in zip(small, outcomes):
                     if outcome == "ok":
+                        c_files = max(ci.treefiles, ci.files)
+                        c_dirs = max(ci.treecontainers, ci.containers)
                         self._note_progress(
                             self._rel(ci.path),
-                            files=max(ci.treefiles, ci.files),
-                            dirs=max(ci.treecontainers, ci.containers) + 1,
+                            files=c_files,
+                            dirs=c_dirs + 1,
                             size=ci.treesize,
                         )
+                        rem_files = max(0, rem_files - c_files)
+                        rem_dirs = max(0, rem_dirs - (c_dirs + 1))
+                        rem_bytes = max(0, rem_bytes - ci.treesize)
+                        deleted_any = True
                     else:
                         log(
                             f"subdividing {self._rel(ci.path)} (exceeded EOS query limit)"
                         )
+                        can_collapse = False
                         large.append((ci, True))
 
-            for ci, ci_e2big in large:
+            if len(large) > 1:
+                large.sort(
+                    key=lambda item: (
+                        max(item[0].treefiles, item[0].files),
+                        item[0].treesize,
+                    ),
+                    reverse=True,
+                )
+            for idx_l, (ci, ci_e2big) in enumerate(large):
+                rem_after = (len(large) - idx_l) + (len(subdirs) - (i + len(wave)))
+                known_large_files = sum(
+                    max(c.treefiles, c.files) for c, _ in large[idx_l:]
+                )
+                known_large_dirs = sum(
+                    max(c.treecontainers, c.containers) + 1 for c, _ in large[idx_l:]
+                )
+                eff_rem_files = max(rem_files, known_large_files)
+                eff_rem_dirs = max(rem_dirs, rem_after, known_large_dirs)
+                if (
+                    can_collapse
+                    and deleted_any
+                    and eff_rem_files <= self.max_files
+                    and eff_rem_dirs <= self.max_dirs
+                ):
+                    if self._try_collapse(path, eff_rem_files, eff_rem_dirs, rem_bytes):
+                        return
+                    can_collapse = False
                 self._delete_dir(pool, ci.path, ci, force_subdivide=ci_e2big)
+                c_files = max(ci.treefiles, ci.files)
+                c_dirs = max(ci.treecontainers, ci.containers)
+                rem_files = max(0, rem_files - c_files)
+                rem_dirs = max(0, rem_dirs - (c_dirs + 1))
+                rem_bytes = max(0, rem_bytes - ci.treesize)
+                deleted_any = True
 
         # Step 2: delete remaining direct files and the directory itself
         self.stop.check()
@@ -943,7 +1146,8 @@ class Remover:
                     "(exceeded EOS query limit)"
                 )
 
-        self._delete_direct_files(pool, path)
+        if self._delete_direct_files(pool, path):
+            return
         self.stop.check()
         if self.eos.rmdir(path) != "ok":
             raise RmError(
@@ -1072,9 +1276,10 @@ def run_rm(eos, path, dry_run, jobs, max_files, max_dirs, stop=None):
         raise RmError(f"{path} still exists after deletion completed")
     total_bytes = max(remover.done_bytes, info.treesize)
     size_note = f", {format_size(total_bytes)}" if total_bytes else ""
+    req_note = f" ({eos.request_count:,} server requests)" if eos.request_count else ""
     log(
         f"removed {path}: ~{remover.done_files:,} files, {remover.done_dirs:,} dirs"
-        f"{size_note} in {time.time() - start:.1f} s"
+        f"{size_note} in {time.time() - start:.1f} s{req_note}"
     )
 
 
@@ -1082,6 +1287,18 @@ def positive_int(value):
     if not value.isdigit() or int(value) < 1:
         raise argparse.ArgumentTypeError(f"{value}: expected a positive integer")
     return int(value)
+
+
+def non_negative_float(value):
+    try:
+        v = float(value)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(
+            f"{value}: expected a non-negative number"
+        ) from e
+    if not math.isfinite(v) or v < 0:
+        raise argparse.ArgumentTypeError(f"{value}: expected a non-negative number")
+    return v
 
 
 def main(argv=None):
@@ -1111,6 +1328,14 @@ def main(argv=None):
         help="parallel workers (default %(default)s)",
     )
     parser.add_argument(
+        "--delay",
+        type=non_negative_float,
+        default=DEFAULT_DELAY,
+        metavar="SECONDS",
+        help="minimum pause between server requests in seconds; 0 disables pacing "
+        "(default %(default)s)",
+    )
+    parser.add_argument(
         "--max-files",
         type=positive_int,
         default=DEFAULT_MAX_FILES,
@@ -1127,7 +1352,7 @@ def main(argv=None):
     try:
         endpoint, folder = validate_target(args.endpoint, args.path)
         with StopSignals() as stop:
-            eos = EosClient(endpoint, stop=stop)
+            eos = EosClient(endpoint, stop=stop, delay=args.delay)
             run_rm(
                 eos,
                 folder,

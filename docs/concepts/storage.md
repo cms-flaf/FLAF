@@ -322,3 +322,56 @@ original in `<directory>.flaf-lock-new/.flaf-lock-old` to be resolved by hand.
 empty locked directory can still be removed together with its open parent; the owner (or an `A`
 holder) can unlock it deliberately, and root can do anything. Never edit a locked folder's ACL with
 `eos acl` — it silently drops `z:i` — and never remove it with `eos attr rm sys.acl`; use `unlock`.
+
+## Removing a large folder on EOS
+
+A plain `eos rm -r` runs a server-side `find` that enforces the MGM's non-admin query limit (by
+default 50 000 directories or 100 000 files) and aborts with `E2BIG` (*the directory tree exceeds
+the configured query limit for you*) without deleting anything. `run_tools/eos_rm.py` splits the
+deletion into smaller chunks:
+
+```bash
+python3 FLAF/run_tools/eos_rm.py --endpoint root://cmseos.fnal.gov \
+  --path /eos/uscms/store/user/lpcflaf/HH_bbWW/XHHbbWW --dry-run
+python3 FLAF/run_tools/eos_rm.py --endpoint root://cmseos.fnal.gov \
+  --path /eos/uscms/store/user/lpcflaf/HH_bbWW/XHHbbWW
+python3 FLAF/run_tools/eos_rm.py --endpoint root://eoshome-k.cern.ch \
+  --path /eos/user/k/kandroso/old
+```
+
+Both `--endpoint` (`root://<host>[:<port>]`) and `--path` (`/eos/...`) are required; the tool never
+guesses an endpoint. By default the deletion is applied immediately; pass `--dry-run` to print the
+directory, file and size totals from EOS metadata, the owner and recycle policy, and run the
+precondition checks without deleting anything. The script needs the `eos` and `xrdfs` clients
+(lxplus, cmslpc), a valid grid proxy and Python 3.9 or later (standard library only).
+
+**How it deletes (overload-safe and minimal requests).** The script reads O(1) directory metadata
+(`eos fileinfo -m`) to descend only through subtrees larger than `--max-files` (default 50 000) or
+`--max-dirs` (default 10 000), and deletes subtrees within those limits server-side in a single
+`eos rm -r --no-globbing --no-confirmation` request. If the server still rejects a chunk with
+`E2BIG` (a lower site query limit or lagging metadata counters), that directory is subdivided
+automatically. Subdirectories and direct files are listed separately through `xrdfs ls`
+(`ls.skip.files=1` and `ls.skip.directories=1`), which are not subject to the 50k/100k `find` limit
+and do not follow symlinks. For directories with up to 1 000 direct subdirectories, `xrdfs ls -l`
+orders subdirectories largest-first in that same single RPC so the remaining subtree collapses back
+into one `eos rm -r` as soon as it fits within `--max-files` and `--max-dirs` (skipping per-child
+`fileinfo` and `rm` calls on the remaining tail). A flat directory with more direct files than one
+`eos rm -r` allows has its files removed in multi-argument `xrdfs rm` batches, collapsing the tail
+into one `eos rm -r` once the remainder fits, before `rmdir` if still present. To avoid overloading
+the EOS MGM, requests run sequentially by default (`--jobs 1`) with an inter-request pause
+(`--delay`, default 0.2 s), automatic adaptive cooldown after slow requests, and escalating retry
+backoff on transient errors. The final summary reports the total number of server requests sent.
+
+**Safety and resuming.** The script refuses targets shallower than 4 path components, regular files
+and symlinks, locked (`z:i`) targets, parents or visited subdirectories, and parents whose ACL or
+sticky bit forbids removing another owner's directory (under restricted sticky-bit or `!d` parents,
+remainder collapse is disabled so every child's ownership is checked before deletion). Symlinks
+inside the tree are unlinked without touching their targets. A non-empty locked subdirectory nested
+inside an un-subdivided chunk (or a collapsed remainder) is still protected by EOS (`eos rm -r`
+fails on it and stops the run with exit code 1, though without a recycle bin EOS deletes unlocked
+siblings in that chunk first, and an empty locked subdirectory inside an open chunk can be removed
+with its parent). `Ctrl-C`, `SIGTERM`, `SIGHUP` and `Ctrl-Z` stop cleanly once in-flight requests
+finish, without starting queued work in the current wave (exit code 3); rerunning the same command
+resumes from what remains. On FNAL EOS there is no recycle bin, so deletion (without `--dry-run`)
+is permanent. Never use this tool to clear outputs of an active LAW run — use a fresh `--version`
+or `law run ... --remove-output` instead.

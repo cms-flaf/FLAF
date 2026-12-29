@@ -144,7 +144,8 @@ A per-file or merged anaTuple has one tree per variation: `Events` for the centr
   NanoAODv12 that JEC is out of date, and `FatJet_msoftdrop` is about 6–14% low, depending on the
   run period. The `SubJet_*` columns are also the NanoAOD values. The corrected subjets are
   `SubJet_p4`: they add up to `FatJet_softDropMass`, as the NanoAOD subjets add up to
-  `FatJet_msoftdrop`.
+  `FatJet_msoftdrop`. When muon FSR recovery is enabled, `SelectRecoP4` also defines
+  `Muon_p4_preFSR` and `Muon_pfRelIso04_all_fsrCorr` from their per-variation branches.
 
 ## Where the outputs live
 

@@ -108,6 +108,12 @@ task of a run with the same parameters therefore sees the same configuration.
 | `processes.yaml` | analysis `config/<era>/` (shared YAML anchors in analysis `config/processes.yaml`) | Logical processes built from datasets. [Guide](../configuration/processes-and-models.md). |
 | `phys_models.yaml` | analysis `config/` | Which processes are background/signal/data for a model. [Guide](../configuration/processes-and-models.md). |
 | `crossSections13p6TeV.yaml` | `FLAF/config/` | Cross-section values referenced by datasets; each era selects its file with `crossSectionsFile` in `global.yaml`. |
+| `triggers.yaml` | analysis `config/<era>/` | HLT paths, filter bits, `jsonTRGcorrection_key` entries, and optional per-leg `dRMatching` overrides (default `0.4`, also configurable globally via `trigger_deltaR_matching` in `global.yaml`). |
+
+Additional `global.yaml` correction keys:
+
+- `corrections.muScaRe`: accepts `mu_pt_for_ScaReApplication` (`nano`, `bsConstrainedPt`, or `hybrid`, which selects `bsConstrainedPt` for `0 <= bsConstrainedChi2 < bsConstrainedChi2_max` and falls back to `nano`), `apply_scare` / `apply_fsr_recovery` (or stage dicts `scare_enabled` / `fsr_enabled`), and FSR cuts `fsr_min_pt` (default `2.0`), `fsr_max_dR` (default `0.4`), `fsr_max_relIso03` (default `1.8`), `bsConstrainedChi2_max` (default `30.0`).
+- `muonID_WP_for_triggerSF`: accepts either a single working-point string (e.g. `"Medium"`) or a list (e.g. `[Medium, Tight]`) to evaluate multiple `singleMu` trigger-SF branches from the per-era MUO `muon_Z.json.gz`.
 
 !!! tip "Validate your config without running the pipeline"
     Loading `Setup.py` for an era is exactly what the `test-setup-loading` CI check does — it

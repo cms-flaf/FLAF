@@ -48,9 +48,10 @@ class Triggers:
                         cut_vars.append(cut_var_name)
                     df = df.Define(var_name_online, " && ".join(cut_vars))
                     matching_var = f"{obj}_Matching_{leg_id+1}_{path}"
+                    leg_dR = leg_tuple.get("dRMatching", self.deltaR_matching)
                     df = df.Define(
                         matching_var,
-                        f"""FindMatching({var_name_offline}, {var_name_online}, {obj}_p4, TrigObj_p4, {self.deltaR_matching} )""",
+                        f"""FindMatching({var_name_offline}, {var_name_online}, {obj}_p4, TrigObj_p4, {leg_dR} )""",
                     )
                     matchedObjectsBranches.append(matching_var)
             for obj in offline_legs:

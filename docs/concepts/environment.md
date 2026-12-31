@@ -17,7 +17,7 @@ defaults `FLAF_PATH` to its `FLAF/` submodule, then hands off to `FLAF/env.sh`, 
    AnaTuple production when `use_cmssw_env_AnaTupleProduction: true` (set by HH_bbtautau only —
    HH_bbWW and H_mumu produce their anaTuples in `flaf_env`), and payload producers that set
    `cmssw_env: True` (HH_bbWW's HME producers), and the CMSSW steps of the StatInference chain
-   (`PreprocessShapesTask`, `CreateDatacardsTask`, `ResonantLimitsTask`), which switch into it themselves.
+   (`PreprocessShapesTask`, `CreateDatacardsTask`, `ResonantLimitsTask`, `NonResonantLimitsTask`), which switch into it themselves.
 3. **Provides Combine** — builds
    [Combine](https://cms-analysis.github.io/HiggsAnalysis-CombinedLimit/) `v11.1.0`
    (`FLAF_COMBINE_VERSION`) twice: in the CMSSW area (`src/HiggsAnalysis/CombinedLimit`, together

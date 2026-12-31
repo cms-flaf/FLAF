@@ -72,8 +72,8 @@ era behind a card (the card's own era, or the members of a group era in `era_gro
 `--era`. Add the eras the message names, e.g. `--era Run3_2022,Run3_2022EE,Run3_2023,Run3_2023BPix`
 for a configuration whose cards cover those four. Nothing has run.
 
-- `ResonantLimitsTask`, `ResonantLimitsAndHistPlotTask` and the plot tasks check when they are
-  created: `law run` ends at once with a traceback whose last line is this message (exit code 60).
+- `ResonantLimitsTask`, `NonResonantLimitsTask`, the two `…AndHistPlotTask`s and the plot tasks
+  check when they are created: `law run` ends at once with a traceback whose last line is this message (exit code 60).
 - `CreateDatacardsTask` or `PreprocessShapesTask` started directly check while luigi schedules
   them. Over `--workflow htcondor` the message ends a traceback (exit code 60): luigi asks the
   workflow for its resources outside its error handling. Over `--workflow local` luigi reports
